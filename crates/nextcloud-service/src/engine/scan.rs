@@ -1,5 +1,5 @@
 //! After every run: the conflict copies in a pair, found by the client's
-//! names (a run that only made conflicts most likely exits 0).
+//! names (a run that only made conflicts exits 0: nextcloudcmd 35).
 
 use std::collections::BTreeSet;
 use std::path::Path;

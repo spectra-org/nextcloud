@@ -21,6 +21,12 @@
                 # The engine against a fake nextcloudcmd (/bin/sh), the server calls
                 # against a fake Nextcloud on the sandbox's loopback.
                 workspace-tests = config.packages.spectra-workspace.tests;
+                # The service against a real Nextcloud (notify_push) and the real
+                # nextcloudcmd, in a NixOS VM (needs KVM).
+                vm-sync = import ../vm/sync.nix {
+                    inherit pkgs;
+                    inherit (config.packages) spectra-nextcloud;
+                };
                 lint = pkgs.runCommand "spectra-lint-check" {} ''
                     ${lint}/bin/spectra-lint ${../..}
                     touch $out
