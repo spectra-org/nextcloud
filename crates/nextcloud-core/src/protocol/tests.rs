@@ -1,0 +1,126 @@
+use super::*;
+use crate::model::{FolderState, PairState, PathState};
+
+fn read(s: &str) -> ClientMsg {
+    serde_json::from_str(s).unwrap()
+}
+
+#[test]
+fn commands_read_with_defaults() {
+    assert_eq!(
+        read(r#"{"type":"hello"}"#),
+        ClientMsg::Hello {
+            client: String::new()
+        }
+    );
+    let m = read(r#"{"type":"sync_now","seq":3}"#);
+    assert_eq!(
+        m,
+        ClientMsg::SyncNow {
+            seq: 3,
+            folder: None
+        }
+    );
+    assert_eq!(m.seq(), 3);
+    assert_eq!(
+        read(r#"{"type":"share_link","seq":1,"path":"/h/Documents/a.odt"}"#),
+        ClientMsg::ShareLink {
+            seq: 1,
+            target: Target::local("/h/Documents/a.odt")
+        }
+    );
+    assert_eq!(
+        read(r#"{"type":"share_options","seq":2,"remote":"/Archive"}"#),
+        ClientMsg::ShareOptions {
+            seq: 2,
+            target: Target::remote("/Archive"),
+            action: ShareAction::List
+        }
+    );
+    assert_eq!(
+        read(
+            r#"{"type":"share_options","seq":2,"path":"/x","action":{"do":"add_user","user":"bob","edit":true}}"#
+        ),
+        ClientMsg::ShareOptions {
+            seq: 2,
+            target: Target::local("/x"),
+            action: ShareAction::AddUser {
+                user: "bob".into(),
+                edit: true
+            }
+        }
+    );
+    assert_eq!(
+        read(r#"{"type":"versions","seq":5,"path":"/x","action":{"do":"restore","id":"1700"}}"#),
+        ClientMsg::Versions {
+            seq: 5,
+            target: Target::local("/x"),
+            action: VersionAction::Restore { id: "1700".into() }
+        }
+    );
+    assert_eq!(
+        read(r#"{"type":"resolve_conflict","seq":6,"path":"/x","keep":"both"}"#),
+        ClientMsg::ResolveConflict {
+            seq: 6,
+            path: "/x".into(),
+            keep: Keep::Both
+        }
+    );
+    // The share box is on unless the form says otherwise.
+    let ClientMsg::AccountAdd { form, .. } =
+        read(r#"{"type":"account_add","form":{"url":"https://c.example"}}"#)
+    else {
+        panic!()
+    };
+    assert!(form.share);
+}
+
+#[test]
+fn a_link_password_stays_out_of_debug() {
+    let a = ShareAction::CreateLink {
+        password: Some("hunter2".into()),
+        expires: None,
+    };
+    assert!(!format!("{a:?}").contains("hunter2"));
+}
+
+#[test]
+fn state_and_paths_on_the_wire() {
+    let s = ServerMsg::State {
+        state: NextcloudState {
+            state: PairState::Syncing,
+            enabled: true,
+            folders: vec![FolderState {
+                id: "/h/Documents".into(),
+                state: PairState::Syncing,
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+    };
+    let j = serde_json::to_value(&s).unwrap();
+    assert_eq!(j["type"], "state");
+    assert_eq!(j["state"]["state"], "syncing");
+    assert_eq!(j["state"]["folders"][0]["state"], "syncing");
+    assert!(j["state"].get("account").is_none());
+    assert_eq!(serde_json::from_value::<ServerMsg>(j).unwrap(), s);
+
+    let p = ServerMsg::Paths {
+        dir: "/h/Documents".into(),
+        folder: "/h/Documents".into(),
+        entries: vec![PathEntry {
+            name: "Notes".into(),
+            state: PathState::Syncing,
+            shared: false,
+        }],
+    };
+    let j = serde_json::to_string(&p).unwrap();
+    assert_eq!(
+        j,
+        r#"{"type":"paths","dir":"/h/Documents","folder":"/h/Documents","entries":[{"name":"Notes","state":"syncing","shared":false}]}"#
+    );
+    assert_eq!(
+        serde_json::to_string(&ServerMsg::done(4, Ok(()))).unwrap(),
+        r#"{"type":"done","seq":4}"#
+    );
+}
