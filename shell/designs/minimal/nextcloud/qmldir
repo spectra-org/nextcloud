@@ -6,3 +6,4 @@ NextcloudFolderRow NextcloudFolderRow.qml
 NextcloudAccountsPage NextcloudAccountsPage.qml
 NextcloudAccountAdd NextcloudAccountAdd.qml
 NextcloudAccountDetail NextcloudAccountDetail.qml
+NextcloudAddFolder NextcloudAddFolder.qml

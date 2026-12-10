@@ -6,12 +6,12 @@ import "../../core"
 
 // The window's connection to `spectra-nextcloud` (ServiceLink; the repo's
 // docs/protocol.md): hello as `app`, the pushed `state`, and commands with
-// a `seq` whose `done` comes back to the asker's callback. Starts the
-// service when none answers for a few seconds (the app is meant to work
-// without the shell), unless it was quit on purpose (`bye`). Data only;
-// file and folder names are never logged.
+// a `seq` whose answer (`done`, `subfolders`) comes back to the asker's
+// callback. Starts the service when none answers for a few seconds (the
+// app is meant to work without the shell), unless it was quit on purpose
+// (`bye`). Data only; file and folder names are never logged.
 //   info:      the last `state.state` (null while not connected)
-//   connected, send(obj), request(type, fields, cb(reply {ok, error}))
+//   connected, send(obj), request(type, fields, cb(reply {ok, error, msg}))
 Singleton {
     id: root
 
@@ -57,7 +57,8 @@ Singleton {
         const err = msg.error ?? "";
         cb({
             ok: err === "",
-            error: err
+            error: err,
+            msg: msg
         });
     }
 
@@ -89,7 +90,7 @@ Singleton {
                 root.stopped = true;
             else if (msg.type === "state")
                 root.info = msg.state ?? null;
-            else if (msg.type === "done")
+            else if (msg.type === "done" || msg.type === "subfolders")
                 root.answer(msg);
         }
     }

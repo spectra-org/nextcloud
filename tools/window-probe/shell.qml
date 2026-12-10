@@ -220,7 +220,76 @@ ShellRoot {
                 log("done page=" + content.page + " add=" + (root.find(content, "nextcloudAdd") !== null));
                 shot("accounts-3-done");
                 break;
+            case 14:
+                Nextcloud.fake = root.signedIn(null);
+                Nextcloud.fakeTree = {
+                    "/": ["Archive", "Documents", "Music", "Notes", "Photos", "Projects", "Videos"],
+                    "/Projects": ["2026", "Old"],
+                    "/Photos": ["2025", "2026", "Screenshots"],
+                    "/Photos/2026": [],
+                    "/Projects/2026": []
+                };
+                Nextcloud.sent = [];
+                NextcloudApp.page = "folders";
+                break;
             case 15:
+                {
+                    const page = root.find(content, "nextcloudFolders");
+                    log("add button page=" + content.page + " folders=" + (page !== null));
+                    shot("folders-foot");
+                    break;
+                }
+            case 16:
+                root.find(content, "nextcloudFolders").adding = true;
+                break;
+            case 17:
+                {
+                    const a = root.find(content, "nextcloudAddFolder");
+                    log("add open=" + (a !== null) + " dir=" + a.dir + " shown=" + JSON.stringify(a.shown) + " local=" + a.local + " ready=" + a.ready);
+                    shot("folders-add");
+                    break;
+                }
+            case 18:
+                root.find(content, "nextcloudAddFolder").path = "/Ph";
+                break;
+            case 19:
+                {
+                    const a = root.find(content, "nextcloudAddFolder");
+                    log("filtered shown=" + JSON.stringify(a.shown) + " exists=" + a.exists + " ready=" + a.ready);
+                    a.current = 0;
+                    a.enter(a.shown[a.current]);
+                    break;
+                }
+            case 20:
+                {
+                    const a = root.find(content, "nextcloudAddFolder");
+                    log("entered dir=" + a.dir + " shown=" + JSON.stringify(a.shown) + " remote=" + a.remote + " ready=" + a.ready + " over=" + a.over?.how + " (/Photos syncs: not ready)");
+                    shot("folders-add-synced");
+                    break;
+                }
+            case 21:
+                {
+                    const a = root.find(content, "nextcloudAddFolder");
+                    a.path = "/Projects/20";
+                    a.current = 0;
+                    log("typed /Projects/20 shown=" + JSON.stringify(a.shown) + " exists=" + a.exists + " ready=" + a.ready);
+                    a.enter(a.shown[a.current]);
+                    break;
+                }
+            case 22:
+                {
+                    const a = root.find(content, "nextcloudAddFolder");
+                    log("pick remote=" + a.remote + " local=" + a.local + " ready=" + a.ready + " empty=" + a.shown.length);
+                    shot("folders-add-2026");
+                    break;
+                }
+            case 23:
+                root.find(content, "nextcloudAddFolder").add();
+                break;
+            case 24:
+                log("added sent=" + JSON.stringify(Nextcloud.sent.filter(m => m.type === "add_folder")) + " form=" + (root.find(content, "nextcloudAddFolder") !== null));
+                break;
+            case 26:
                 Qt.quit();
                 break;
             }

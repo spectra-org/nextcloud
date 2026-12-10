@@ -3,9 +3,11 @@
 # float size with fake states, no service. Folders (synced, syncing,
 # conflict, paused, error, pending, one added here), not signed in, then
 # the account's steps: 1 the server, 2 waiting (the page opened once, on
-# the press), 3 done. Prints PROBE lines; with an output dir also the
-# pictures. Isolated: a private Xvfb (-nolisten unix), temporary XDG dirs
-# and socket, no D-Bus, a fake xdg-open that only records.
+# the press), 3 done, then "Add folder…" (the server's folders filtered and
+# opened, one already syncing refused, add_folder sent). Prints PROBE
+# lines; with an output dir also the pictures. Isolated: a private Xvfb
+# (-nolisten unix), temporary XDG dirs and socket, no D-Bus, a fake
+# xdg-open that only records.
 #   KIT=<kit checkout> nix develop -c tools/window-probe/run.sh [<outdir>]
 # KIT defaults to ../kit beside this repo (it needs the kit's shared-account
 # QML: the kit branch `nextcloud` until it is tagged).

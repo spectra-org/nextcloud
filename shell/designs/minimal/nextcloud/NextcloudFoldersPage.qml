@@ -8,14 +8,24 @@ import "../accounts"
 import ".."
 import "."
 
-// The folders page: the sync's line (who, what runs), Pause all or Resume
-// all and Sync now; while not signed in a banner whose button goes to the
-// account (the sign-in opens the browser only from there, on a press);
-// then one row per folder pair. No pairs: where they come from.
-Item {
+// The folders page: the sync's line (who, what runs), Add folder…, Pause
+// all or Resume all and Sync now; while not signed in a banner whose button
+// goes to the account (the sign-in opens the browser only from there, on a
+// press); then one row per folder pair, or the add form; at the foot where
+// the config pairs come from.
+//   adding: the add form is shown (a probe sets it)
+FocusScope {
     id: root
 
     readonly property var folders: Nextcloud.folders
+    property bool adding: false
+
+    objectName: "nextcloudFolders"
+
+    function closeAdd(): void {
+        adding = false;
+        addButton.forceActiveFocus();
+    }
 
     Surface {
         anchors.fill: parent
@@ -56,7 +66,16 @@ Item {
                 spacing: Look.space.sm
 
                 Button {
-                    visible: root.folders.length > 0
+                    id: addButton
+                    visible: !root.adding
+                    kind: "tonal"
+                    size: "sm"
+                    icon: "add"
+                    text: "Add folder…"
+                    onClicked: root.adding = true
+                }
+                Button {
+                    visible: root.folders.length > 0 && !root.adding
                     kind: "tonal"
                     size: "sm"
                     icon: Nextcloud.anyActive ? "pause" : "play_arrow"
@@ -64,7 +83,7 @@ Item {
                     onClicked: Nextcloud.anyActive ? Nextcloud.pause("") : Nextcloud.resume("")
                 }
                 Button {
-                    visible: root.folders.length > 0
+                    visible: root.folders.length > 0 && !root.adding
                     enabled: Nextcloud.signedIn && Nextcloud.anyActive
                     size: "sm"
                     icon: "sync"
@@ -89,9 +108,10 @@ Item {
 
         StyledListView {
             id: list
+            visible: !root.adding
             anchors.top: banner.visible ? banner.bottom : head.bottom
             anchors.topMargin: Look.space.md
-            anchors.bottom: parent.bottom
+            anchors.bottom: foot.top
             anchors.bottomMargin: Look.space.sm
             x: Look.space.sm
             width: parent.width - 2 * Look.space.sm
@@ -107,7 +127,7 @@ Item {
         }
 
         Label {
-            visible: root.folders.length === 0
+            visible: root.folders.length === 0 && !root.adding
             anchors.top: list.top
             x: Look.space.lg
             width: parent.width - 2 * Look.space.lg
@@ -115,6 +135,36 @@ Item {
             wrapMode: Text.Wrap
             color: Theme.onSurfaceVariant
             text: !Nextcloud.enabled ? "Sync is off: [sync] enable = false in nextcloud.toml." : "No folders sync yet. Add [[sync.folders]] (local, remote) to nextcloud.toml, or use Sync this folder… on a server folder in Files."
+        }
+
+        Loader {
+            id: addLoader
+            active: root.adding
+            visible: active
+            anchors.top: list.top
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Look.space.lg
+            x: Look.space.lg
+            width: parent.width - 2 * Look.space.lg
+            focus: true
+            sourceComponent: NextcloudAddFolder {
+                onFinished: root.closeAdd()
+                onCancelled: root.closeAdd()
+            }
+        }
+
+        // Config pairs can't be removed here (by design): say where they live.
+        Label {
+            id: foot
+            visible: !root.adding
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Look.space.md
+            x: Look.space.lg
+            width: parent.width - 2 * Look.space.lg
+            role: "caption"
+            elide: Text.ElideRight
+            color: Theme.outline
+            text: "Pairs from settings.sync.folders (nextcloud.toml) change only there; Stop syncing is for folders added here."
         }
     }
 }

@@ -10,12 +10,17 @@ import "../accounts/accounts.js" as Accounts
 //   info:     the state (empty while none answers)
 //   folders, account, overall ("idle", "syncing", … "signin"), signedIn
 //   syncNow(id?), pause(id?), resume(id?), removeFolder(id)
+//   addFolder(remote, local, cb(error)), subfolders(remote, cb(names, error))
+//   norm(remote), pairOf(remote): the pair syncing that server folder;
+//   pairOver(remote): one it would overlap
 //   folderLine(f) {text, tone}, stateGlyph(state) {icon, tone}
 Singleton {
     id: root
 
     // A probe's state instead of the service's; commands go to `sent`.
     property var fake: null
+    // A probe's server folders: path -> names (`subfolders` answers from it).
+    property var fakeTree: ({})
     property var sent: []
     readonly property bool live: fake === null
     readonly property var info: fake ?? NextcloudLink.info ?? ({})
@@ -68,6 +73,60 @@ Singleton {
         request("remove_folder", {
             folder: id
         }, null);
+    }
+    // "Add folder…": `local` "" takes the service's default
+    // (~/Nextcloud/<name>); cb gets the error kind ("" when it worked).
+    function addFolder(remote: string, local: string, cb: var): void {
+        const f = {
+            remote: remote
+        };
+        if (local !== "")
+            f.local = local;
+        request("add_folder", f, r => {
+            if (cb)
+                cb(r.error);
+        });
+    }
+    // The folders in a server folder: cb(names, "") or cb([], error).
+    function subfolders(remote: string, cb: var): void {
+        const path = norm(remote);
+        if (!live) {
+            sent = sent.concat([
+                {
+                    type: "subfolders",
+                    remote: path
+                }
+            ]);
+            const names = fakeTree[path];
+            cb(names ?? [], names ? "" : "not_found");
+            return;
+        }
+        NextcloudLink.request("subfolders", {
+            remote: path
+        }, r => cb(r.ok ? (r.msg?.names ?? []) : [], r.error));
+    }
+    // A server path from `/`, no trailing slash (the service's norm).
+    function norm(remote: string): string {
+        return "/" + remote.trim().replace(/^\/+|\/+$/g, "");
+    }
+    function pairOf(remote: string): var {
+        const p = norm(remote);
+        return folders.find(f => norm(f.remote ?? "") === p) ?? null;
+    }
+    // A pair the server folder would sync twice: {pair, how: "same" | "inside"
+    // (it lies in the pair's) | "holds" (it holds the pair's)}, else null.
+    function pairOver(remote: string): var {
+        const p = norm(remote);
+        for (const f of folders) {
+            const r = norm(f.remote ?? "");
+            const how = r === p ? "same" : (r === "/" || p.startsWith(r + "/")) ? "inside" : (p === "/" || r.startsWith(p + "/")) ? "holds" : "";
+            if (how !== "")
+                return {
+                    pair: f,
+                    how: how
+                };
+        }
+        return null;
     }
 
     // --- Words ------------------------------------------------------------------
