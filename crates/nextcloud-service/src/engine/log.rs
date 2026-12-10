@@ -2,16 +2,32 @@
 //! and change with updates. Anything unread degrades to "Syncing…" (no
 //! numbers) and a folder-level error, never to a failure.
 //!
-//! Read: `Completed propagation of "<path>" … with status <Status>` (a file
+//! Read: `Completed propagation of "<path>" … with status <Status>` and
+//! `Could not complete propagation of "<path>" … with status <Status>` (a file
 //! done; an `…Error` status or `FileNameInvalid`/`FileNameClash` names a
 //! file in error), and a few words that tell why a run failed.
 
-/// The path and whether it failed, from a "Completed propagation" line.
+/// The path and whether it failed, from a "Completed propagation" line (a
+/// file done) or a "Could not complete propagation" one (its error; a
+/// conflict copy's `Conflict` is not one: the scan shows it). The path is
+/// as qDebug quotes it (`\\` and `\"` escaped).
 pub fn completed(line: &str) -> Option<(String, bool)> {
-    let i = line.find("Completed propagation of \"")?;
-    let rest = &line[i + "Completed propagation of \"".len()..];
-    let end = rest.find('"')?;
-    let path = rest[..end].to_string();
+    const MARKS: [&str; 2] = [
+        "Completed propagation of \"",
+        "Could not complete propagation of \"",
+    ];
+    let rest = MARKS
+        .iter()
+        .find_map(|m| line.find(m).map(|i| &line[i + m.len()..]))?;
+    let mut path = String::new();
+    let mut chars = rest.char_indices();
+    let end = loop {
+        match chars.next()? {
+            (_, '\\') => path.push(chars.next()?.1),
+            (i, '"') => break i,
+            (_, c) => path.push(c),
+        }
+    };
     let status = rest[end..]
         .split("status ")
         .nth(1)
@@ -81,5 +97,22 @@ mod tests {
         );
         assert_eq!(why(&["HTTP 507 Insufficient Storage".into()]), "no_space");
         assert_eq!(why(&["something".into()]), "failed");
+    }
+
+    // nextcloudcmd 35.0.4's own lines (the VM check): a failed item is
+    // "Could not complete propagation"; a conflict copy's is not an error.
+    #[test]
+    fn reads_nextcloudcmd_35() {
+        let conflict = r#"12-10 11:32:32:885 [ info nextcloud.sync.propagator ]:	Completed propagation of "s.txt" by OCC::OwncloudPropagator(0x57ff2617df20) with status OCC::SyncFileItem::Conflict"#;
+        let copy = r#"12-10 11:32:33:067 [ warning nextcloud.sync.propagator ]:	Could not complete propagation of "s (conflicted copy 2026-12-10 113230).txt" by OCC::OwncloudPropagator(0x57ff2619f300) with status OCC::SyncFileItem::Conflict and error: "Conflict: Server version downloaded, local copy renamed and not uploaded.""#;
+        let bad = r#"12-10 11:46:27:679 [ warning nextcloud.sync.propagator ]:	Could not complete propagation of "bad\\name.txt" by OCC::OwncloudPropagator(0x654d9fbb8120) with status OCC::SyncFileItem::FileNameInvalidOnServer and error: "The filename is blacklisted on the server. Reason: the filename contains a forbidden character (\\).""#;
+        let quoted = r#"Could not complete propagation of "say \"hi\".txt" by OCC::PropagateUploadFileNG(0x1) with status OCC::SyncFileItem::NormalError and error: "x""#;
+        assert_eq!(completed(conflict), Some(("s.txt".into(), false)));
+        assert_eq!(
+            completed(copy),
+            Some(("s (conflicted copy 2026-12-10 113230).txt".into(), false))
+        );
+        assert_eq!(completed(bad), Some(("bad\\name.txt".into(), true)));
+        assert_eq!(completed(quoted), Some(("say \"hi\".txt".into(), true)));
     }
 }
