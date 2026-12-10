@@ -320,3 +320,24 @@ async fn a_gateway_error_is_offline() {
     }
     assert_eq!(r.refused.load(Ordering::SeqCst), 0);
 }
+
+// notify_push right after a run (or during one) may be our own upload's
+// echo or a real change on the server: it must not be dropped, else the
+// change waits for the poll (minutes).
+#[spectra_rt::test]
+async fn a_server_change_right_after_a_run_still_runs() {
+    let r = rig(false);
+    r.folder_where(|f| f.last_sync.is_some()).await;
+    r.h.send(Msg::Remote);
+    let wait = async {
+        while r.runs() < 2 {
+            spectra_rt::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    spectra_rt::time::timeout(Duration::from_secs(8), wait)
+        .await
+        .expect("a run after the quiet time");
+    // And once: no loop.
+    spectra_rt::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(r.runs(), 2);
+}

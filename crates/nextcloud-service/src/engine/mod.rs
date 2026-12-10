@@ -210,12 +210,13 @@ impl Actor {
                 }
             }
             Msg::Remote => {
-                if now < self.quiet_until || self.pairs.values().any(|p| p.running.is_some()) {
-                    return;
-                }
+                // During a run or just after it this may be our own upload's
+                // echo, or a real change: one run after the quiet time (a
+                // running pair runs again when it ends), never dropped.
+                let at = now.max(self.quiet_until);
                 for p in self.pairs.values_mut() {
                     p.remote_changed = true;
-                    p.due = Some(p.due.map_or(now, |d| d.min(now)));
+                    p.due = Some(p.due.map_or(at, |d| d.min(at)));
                 }
             }
             Msg::SyncNow(id) => {
