@@ -1,0 +1,10 @@
+singleton Look Look.qml
+SpatialAnim motion/SpatialAnim.qml
+LargeAnim motion/LargeAnim.qml
+EffectsAnim motion/EffectsAnim.qml
+SmallAnim motion/SmallAnim.qml
+SmallColorAnim motion/SmallColorAnim.qml
+EnterAnim motion/EnterAnim.qml
+ExitAnim motion/ExitAnim.qml
+AppWindow AppWindow.qml
+NextcloudAppMain NextcloudAppMain.qml

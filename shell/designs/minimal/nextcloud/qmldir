@@ -1,0 +1,8 @@
+singleton NextcloudLook NextcloudLook.qml
+NextcloudWindow NextcloudWindow.qml
+NextcloudWindowContent NextcloudWindowContent.qml
+NextcloudFoldersPage NextcloudFoldersPage.qml
+NextcloudFolderRow NextcloudFolderRow.qml
+NextcloudAccountsPage NextcloudAccountsPage.qml
+NextcloudAccountAdd NextcloudAccountAdd.qml
+NextcloudAccountDetail NextcloudAccountDetail.qml

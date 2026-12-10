@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Probe of the Nextcloud window (174 NA1, the folders): its content at the
+# float size with fake states, no service. Folders (synced, syncing,
+# conflict, paused, error, pending, one added here), not signed in, then
+# the account's steps: 1 the server, 2 waiting (the page opened once, on
+# the press), 3 done. Prints PROBE lines; with an output dir also the
+# pictures. Isolated: a private Xvfb (-nolisten unix), temporary XDG dirs
+# and socket, no D-Bus, a fake xdg-open that only records.
+#   KIT=<kit checkout> nix develop -c tools/window-probe/run.sh [<outdir>]
+# KIT defaults to ../kit beside this repo (it needs the kit's shared-account
+# QML: the kit branch `nextcloud` until it is tagged).
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+kit=$(cd "${KIT:-$repo/../kit}" && pwd)
+out=${1:-}
+qs=${QS:-$(command -v qs || true)}
+[ -n "$qs" ] || {
+    echo "run.sh: qs not found (run in nix develop or set QS)" >&2
+    exit 1
+}
+. "$repo/tools/lib/xvfb.sh"
+rt=$(mktemp -d "${TMPDIR:-/tmp}/ncwin.XXXX")
+xpid=""
+cleanup() {
+    [ -n "$xpid" ] && {
+        kill "$xpid" 2>/dev/null || true
+        wait "$xpid" 2>/dev/null || true
+    }
+    rm -r -- "$rt"
+}
+trap cleanup EXIT
+# Quickshell loads only files inside its config folder: the app's own QML
+# (links left out), the kit's at the links.txt paths, and the probe.
+mkdir -p "$rt/cfg" "$rt/bin"
+(cd "$repo/shell" && find . -type f -name '*.qml' -o -type f -name qmldir -o -type f -name '*.js') |
+    while read -r f; do
+        mkdir -p "$rt/cfg/$(dirname "$f")"
+        cp "$repo/shell/$f" "$rt/cfg/$f"
+    done
+while read -r p r t; do
+    case "$p" in "" | "#"*) continue ;; esac
+    [ "$r" = kit ] || continue
+    p=${p#shell/}
+    mkdir -p "$rt/cfg/$(dirname "$p")"
+    rm -rf "${rt:?}/cfg/$p"
+    ln -s "$kit/$t" "$rt/cfg/$p"
+done <"$repo/links.txt"
+rm -f "$rt/cfg/assets/fonts"
+ln -s "${SPECTRA_FONT_DIR:-$(cd "$repo/shell/assets/fonts" && pwd -P)}" "$rt/cfg/assets/fonts"
+cp "$here/shell.qml" "$rt/cfg/"
+printf '#!/bin/sh\necho "$@" >>"%s/opened"\n' "$rt" >"$rt/bin/xdg-open"
+chmod +x "$rt/bin/xdg-open"
+[ -z "$out" ] || mkdir -p "$out"
+xvfb_up 900x560x24 "$rt/xvfb.log"
+xpid=$XVFB_PID
+env -i HOME="$rt" PATH="$rt/bin:$PATH" LANG="${LANG:-C.UTF-8}" XDG_RUNTIME_DIR="$rt" XDG_CACHE_HOME="$rt/c" \
+    XDG_STATE_HOME="$rt/s" XDG_CONFIG_HOME="$rt/cf" DISPLAY="$XVFB_DISPLAY" QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
+    DBUS_SESSION_BUS_ADDRESS=disabled: SPECTRA_SOCKET="$rt/probe.sock" SPECTRA_NEXTCLOUD_APP=1 \
+    PROBE_OUT="${out:+$(cd "$out" && pwd)}" \
+    timeout 60 "$qs" -p "$rt/cfg/shell.qml" >"$rt/log" 2>&1 || true
+grep -E "PROBE|WARN|ERROR|TypeError|ReferenceError|Cannot|not a type|is not" "$rt/log" |
+    grep -vE "DBus|HYPRLAND|wl_display|IPC server" || true
+echo "PROBE xdg-open calls: $(cat "$rt/opened" 2>/dev/null | wc -l) $(cat "$rt/opened" 2>/dev/null | tr '\n' ' ')"

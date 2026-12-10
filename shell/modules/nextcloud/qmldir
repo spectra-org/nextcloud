@@ -1,0 +1,4 @@
+singleton Nextcloud Nextcloud.qml
+singleton NextcloudLink NextcloudLink.qml
+singleton NextcloudApp NextcloudApp.qml
+singleton NextcloudAccounts NextcloudAccounts.qml

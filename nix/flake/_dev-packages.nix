@@ -1,6 +1,7 @@
 pkgs:
 with pkgs; [
-    dbus # the tests' private bus (dbus-daemon), tools/sandbox
     socat
+    dbus
+    xvfb
     coreutils
 ]
