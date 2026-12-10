@@ -249,6 +249,14 @@ pub enum ClientMsg {
         seq: u64,
         folder: String,
     },
+    /// A server folder's folders, for picking one to sync (the window's
+    /// "Add folder…"): `subfolders`. `remote` empty: the root.
+    Subfolders {
+        #[serde(default)]
+        seq: u64,
+        #[serde(default)]
+        remote: String,
+    },
     /// The account over WebDAV for Files' Places (NP1): `link`,
     /// `davs://user@host/remote.php/dav/files/user/`.
     BrowseUrl {
@@ -333,6 +341,12 @@ pub enum ServerMsg {
         available: bool,
         items: Vec<Activity>,
     },
+    /// The folders in `remote` (names, sorted without case).
+    Subfolders {
+        seq: u64,
+        remote: String,
+        names: Vec<String>,
+    },
     /// A local file the service made (a version's copy).
     File {
         seq: u64,
@@ -369,6 +383,7 @@ impl ClientMsg {
             | Self::ResolveConflict { seq, .. }
             | Self::AddFolder { seq, .. }
             | Self::RemoveFolder { seq, .. }
+            | Self::Subfolders { seq, .. }
             | Self::BrowseUrl { seq }
             | Self::AccountAdd { seq, .. }
             | Self::AccountLogin { seq, .. }

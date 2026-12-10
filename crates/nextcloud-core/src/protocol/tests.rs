@@ -124,3 +124,33 @@ fn state_and_paths_on_the_wire() {
         r#"{"type":"done","seq":4}"#
     );
 }
+
+#[test]
+fn subfolders_on_the_wire() {
+    let m = read(r#"{"type":"subfolders","seq":6,"remote":"/Photos"}"#);
+    assert_eq!(
+        m,
+        ClientMsg::Subfolders {
+            seq: 6,
+            remote: "/Photos".into()
+        }
+    );
+    assert_eq!(m.seq(), 6);
+    // The root when none is given.
+    assert_eq!(
+        read(r#"{"type":"subfolders","seq":1}"#),
+        ClientMsg::Subfolders {
+            seq: 1,
+            remote: String::new()
+        }
+    );
+    let a = ServerMsg::Subfolders {
+        seq: 6,
+        remote: "/Photos".into(),
+        names: vec!["2025".into(), "2026".into()],
+    };
+    assert_eq!(
+        serde_json::to_string(&a).unwrap(),
+        r#"{"type":"subfolders","seq":6,"remote":"/Photos","names":["2025","2026"]}"#
+    );
+}

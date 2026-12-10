@@ -1,6 +1,7 @@
 //! The calls behind Files' Nextcloud menu: share link and options, the
 //! internal link, versions, activity (one HTTP call each with the account's
-//! app password; Files never holds it), and resolving a conflict here.
+//! app password; Files never holds it), a server folder's folders (the
+//! window's "Add folder…"), and resolving a conflict here.
 
 use std::path::{Path, PathBuf};
 
@@ -183,6 +184,14 @@ pub async fn run(hub: &Hub, m: ClientMsg) -> Res<Vec<ServerMsg>> {
                 seq,
                 available: items.is_some(),
                 items: items.unwrap_or_default(),
+            }])
+        }
+        ClientMsg::Subfolders { remote, .. } => {
+            let names = dav::subfolders(&nc, &remote).await.map_err(kind)?;
+            Ok(vec![ServerMsg::Subfolders {
+                seq,
+                remote: norm(&remote),
+                names,
             }])
         }
         _ => Err("unknown".into()),

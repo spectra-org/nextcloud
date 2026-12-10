@@ -213,6 +213,30 @@ pub fn encode(s: &str) -> String {
         .collect()
 }
 
+/// Percent-decoding (a WebDAV href); a broken escape is kept as typed.
+pub fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%')
+            .then(|| b.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
+        match hex {
+            Some(v) => {
+                out.push(v);
+                i += 3;
+            }
+            None => {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// A path's segments encoded, the slashes kept (`/My Docs/a.odt`).
 pub fn encode_path(p: &str) -> String {
     p.split('/').map(encode).collect::<Vec<_>>().join("/")
@@ -234,6 +258,8 @@ mod tests {
     #[test]
     fn encodings() {
         assert_eq!(encode_path("/My Docs/ä.odt"), "/My%20Docs/%C3%A4.odt");
+        assert_eq!(decode("/My%20Docs/%C3%A4.odt"), "/My Docs/ä.odt");
+        assert_eq!(decode("100%"), "100%");
         assert_eq!(
             form(&[("path", "/a b"), ("shareType", "3")]),
             "path=%2Fa%20b&shareType=3"

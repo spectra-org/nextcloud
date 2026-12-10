@@ -45,6 +45,45 @@ fn propfind_file(f: &Fake, remote: &str) -> Out {
     ))
 }
 
+/// PROPFIND depth 1 on a folder: itself, then its folders and files
+/// (hrefs encoded as a server sends them).
+fn propfind_dir(f: &Fake, remote: &str) -> Out {
+    let d = f.data.lock().unwrap();
+    let remote = if remote.is_empty() { "/" } else { remote };
+    if remote != "/" && !d.dirs.contains(remote) {
+        return (404, "text/plain", Vec::new());
+    }
+    let base = format!("/remote.php/dav/files/{USER}");
+    let href = |p: &str, dir: bool| {
+        let e = crate::http::encode_path(p.trim_end_matches('/'));
+        format!("{base}{e}{}", if dir { "/" } else { "" })
+    };
+    let entry = |p: &str, dir: bool| {
+        let kind = if dir { "<d:collection/>" } else { "" };
+        format!(
+            "<d:response><d:href>{}</d:href><d:propstat><d:prop><d:resourcetype>{kind}</d:resourcetype></d:prop></d:propstat></d:response>",
+            href(p, dir)
+        )
+    };
+    let parent = remote.trim_end_matches('/');
+    let child = |p: &&String| {
+        p.strip_prefix(parent)
+            .and_then(|r| r.strip_prefix('/'))
+            .is_some_and(|r| !r.is_empty() && !r.contains('/'))
+    };
+    let mut body = format!(
+        r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">{}"#,
+        entry(remote, true)
+    );
+    for p in d.dirs.iter().filter(child) {
+        body += &entry(p, true);
+    }
+    for p in d.files.keys().filter(child) {
+        body += &entry(p, false);
+    }
+    xml(body + "</d:multistatus>")
+}
+
 fn versions(f: &Fake, r: &Req, rest: &str) -> Out {
     let mut d = f.data.lock().unwrap();
     let mut parts = rest.split('/');
@@ -151,6 +190,9 @@ pub fn route(f: &Fake, r: &Req) -> Out {
     if r.method == "PROPFIND"
         && let Some(remote) = r.path.strip_prefix(&files)
     {
+        if r.headers.get("depth").is_some_and(|v| v == "1") {
+            return propfind_dir(f, remote.trim_end_matches('/'));
+        }
         return propfind_file(f, remote.trim_end_matches('/'));
     }
     if r.path.starts_with(SHARES) {

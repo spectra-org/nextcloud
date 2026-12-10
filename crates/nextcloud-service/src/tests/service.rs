@@ -143,6 +143,7 @@ async fn ask(l: &mut Link, m: ClientMsg) -> ServerMsg {
             | ServerMsg::Shares { seq, .. }
             | ServerMsg::Versions { seq, .. }
             | ServerMsg::Activity { seq, .. }
+            | ServerMsg::Subfolders { seq, .. }
             | ServerMsg::File { seq, .. } => *seq,
             _ => return None,
         };
@@ -309,6 +310,20 @@ async fn the_menus_calls() {
         panic!()
     };
     assert!(url.starts_with("dav://alice@127.0.0.1:"));
+    // The add form browses the server.
+    r.fake.dir("/Documents");
+    r.fake.dir("/Documents/Notes");
+    let m = ClientMsg::Subfolders {
+        seq: 11,
+        remote: "/Documents".into(),
+    };
+    let ServerMsg::Subfolders { remote, names, .. } = ask(&mut l, m).await else {
+        panic!()
+    };
+    assert_eq!(
+        (remote.as_str(), names),
+        ("/Documents", vec!["Notes".to_string()])
+    );
     let m = ClientMsg::ShareLink {
         seq: 10,
         target: Target::local("/not/synced"),

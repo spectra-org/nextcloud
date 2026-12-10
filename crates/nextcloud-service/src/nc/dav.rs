@@ -1,16 +1,21 @@
 //! WebDAV: a file's id and share types (PROPFIND `oc:fileid`,
-//! `oc:share-types`), the versions the server keeps (list, restore by MOVE,
-//! download a copy).
+//! `oc:share-types`), a folder's folders (to pick one to sync), the
+//! versions the server keeps (list, restore by MOVE, download a copy).
 
 use spectra_nextcloud_core::model::Version;
 
 use super::xml::{http_date, multistatus};
-use super::{CallError, Nc, Res};
-use crate::http::{Request, encode};
+use super::{CallError, Nc, Res, norm};
+use crate::http::{Request, decode, encode};
 
 const PROPS: &str = r#"<?xml version="1.0"?>
 <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
  <d:prop><oc:fileid/><oc:share-types/><d:getlastmodified/><d:getcontentlength/></d:prop>
+</d:propfind>"#;
+
+const DIR_PROPS: &str = r#"<?xml version="1.0"?>
+<d:propfind xmlns:d="DAV:">
+ <d:prop><d:resourcetype/></d:prop>
 </d:propfind>"#;
 
 const VERSION_PROPS: &str = r#"<?xml version="1.0"?>
@@ -50,6 +55,32 @@ pub async fn info(nc: &Nc, remote: &str) -> Res<Info> {
             .and_then(|s| s.parse().ok())
             .unwrap_or(0),
     })
+}
+
+/// The folders in a server folder (names, sorted without case).
+pub async fn subfolders(nc: &Nc, remote: &str) -> Res<Vec<String>> {
+    let r = nc
+        .send(propfind(nc.files_url(remote), "1", DIR_PROPS))
+        .await?;
+    if r.status != 207 {
+        return Err(CallError::Server(r.status));
+    }
+    let list = multistatus(&r.text()).ok_or(CallError::Server(r.status))?;
+    let me = format!(
+        "/remote.php/dav/files/{}{}",
+        nc.auth.user,
+        norm(remote).trim_end_matches('/')
+    );
+    let mut names: Vec<String> = list
+        .iter()
+        .filter(|e| e.props.contains_key("collection"))
+        .map(|e| decode(&e.href).trim_end_matches('/').to_string())
+        .filter(|h| !h.ends_with(&me))
+        .filter_map(|h| h.rsplit('/').next().map(str::to_string))
+        .filter(|n| !n.is_empty())
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    Ok(names)
 }
 
 fn versions_url(nc: &Nc, fileid: &str) -> String {

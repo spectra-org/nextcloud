@@ -21,6 +21,8 @@ pub struct Data {
     pub revoked: bool,
     /// Remote path → file id.
     pub files: BTreeMap<String, u64>,
+    /// Server folders (paths from `/`) besides the root.
+    pub dirs: std::collections::BTreeSet<String>,
     /// (id, path, share_type, with, token, permissions, expiration, password)
     pub shares: Vec<Value>,
     pub next_share: u64,
@@ -170,6 +172,10 @@ impl Fake {
 
     pub fn file(&self, path: &str, id: u64) {
         self.data.lock().unwrap().files.insert(path.into(), id);
+    }
+
+    pub fn dir(&self, path: &str) {
+        self.data.lock().unwrap().dirs.insert(path.into());
     }
 
     pub fn log(&self) -> Vec<String> {

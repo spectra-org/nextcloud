@@ -19,7 +19,9 @@ spectra-nextcloud: Nextcloud folder sync (nextcloudcmd) and your shared Nextclou
   login [server] [--this-app-only]
                                 sign in (opens your server's page in the browser)
   logout                        sign out everywhere (revokes the app password)
-  app [open|toggle|close|quit]  the window
+  app [open|toggle|close|quit] [--page folders|accounts]
+                                the window (on that page)
+|toggle|close|quit]  the window
   quit                          stop the service
 
 <folder> is its local path or name; `-` or none: every pair.";
@@ -57,7 +59,7 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         }
         "serve" => serve(),
-        "app" => spectra_qsapp::Args::parse(args[1..].iter().cloned()).and_then(cli::app::run),
+        "app" => cli::app::run(&args[1..]),
         _ => spectra_rt::block_on(cli::run(cmd, &args[1..])),
     };
     if let Err(e) = r {

@@ -139,3 +139,34 @@ async fn revoking_the_app_password() {
     // Revoked already: still fine.
     ocs::revoke(&n).await.unwrap();
 }
+
+#[spectra_rt::test]
+async fn subfolders_of_a_server_folder() {
+    let f = Fake::start();
+    f.dir("/Photos");
+    f.dir("/Photos/2026");
+    f.dir("/Photos/Älter Kram");
+    f.dir("/Photos/b");
+    f.file("/Photos/a.jpg", 7);
+    f.dir("/Documents");
+    let n = nc(&f);
+    // Folders only, sorted without case; names decoded.
+    assert_eq!(
+        dav::subfolders(&n, "/Photos").await.unwrap(),
+        ["2026", "b", "Älter Kram"]
+    );
+    assert_eq!(
+        dav::subfolders(&n, "/").await.unwrap(),
+        ["Documents", "Photos"]
+    );
+    assert_eq!(
+        dav::subfolders(&n, "Photos/2026/").await.unwrap(),
+        Vec::<String>::new()
+    );
+    assert_eq!(dav::subfolders(&n, "/gone").await, Err(CallError::NotFound));
+    assert!(
+        f.log()
+            .iter()
+            .any(|l| l == "PROPFIND /remote.php/dav/files/alice/Photos")
+    );
+}

@@ -46,6 +46,7 @@ Each carries a `seq`; the answer brings it back. `done` has `error` (a kind) whe
 | `resolve_conflict` | `path` (the copy or the file), `keep`: `mine`, `theirs`, `both` | `done` |
 | `add_folder` | `remote`, `local` (default `~/Nextcloud/<name>`) | `done` |
 | `remove_folder` | `folder` (added here only; else `in_config`) | `done` |
+| `subfolders` | `remote` (a server folder; empty: the root) | `subfolders`: `remote`, `names` (its folders, sorted without case) |
 | `browse_url` | | `link` (`davs://user@host/remote.php/dav/files/user/`) |
 | `account_add` | `form`: `url`, `share` (default true) | `done`; the sign-in shows in `state.signin` |
 | `account_login` | | `done` (signs the account in again) |
@@ -64,6 +65,7 @@ Each carries a `seq`; the answer brings it back. `done` has `error` (a kind) whe
 {"type": "paths", "dir": "/home/alice/Documents", "folder": "/home/alice/Documents",
  "entries": [{"name": "Notes", "state": "syncing", "shared": false}, {"name": "report-2026.odt", "state": "synced", "shared": true}]}
 {"type": "link", "seq": 3, "url": "https://cloud.example.org/s/Xk3…"}
+{"type": "subfolders", "seq": 4, "remote": "/Photos", "names": ["2025", "2026", "Screenshots"]}
 {"type": "shares", "seq": 5, "shares": [{"id": "12", "kind": "link", "url": "…", "permissions": 1, "expires": "2027-01-10", "password": false},
                                         {"id": "13", "kind": "user", "with": "bob", "with_name": "Bob Example", "permissions": 31, "password": false}]}
 {"type": "versions", "seq": 7, "versions": [{"id": "", "mtime": 1796895600, "size": 88, "current": true},
