@@ -51,10 +51,14 @@
         spectraDeps;
     };
     # The lock with the dependencies' git sources dropped: a patched crate has none.
+    # Temporary: an unreleased pin is a git source on a local checkout (Cargo.toml's
+    # [patch]); the flake's input replaces it the same way.
+    local = "file:///home/jesse/Projects/Private/spectra-org/";
     lock = let
         l = lib.importTOML ../Cargo.lock;
+        patched = s: lib.hasPrefix "git+${org}/" s || lib.hasPrefix "git+${local}" s;
     in
-        l // {package = map (p: removeAttrs p (lib.optional (lib.hasPrefix "git+${org}/" (p.source or "")) "source")) l.package;};
+        l // {package = map (p: removeAttrs p (lib.optional (patched (p.source or "")) "source")) l.package;};
     lockFile = toml.generate "Cargo.lock" lock;
     # The dependency builds see our own crates as 0.0.0: a release bump rebuilds no third-party crate.
     depsLock = lock // {package = map (p: p // lib.optionalAttrs (lib.elem p.name own) {version = "0.0.0";}) lock.package;};

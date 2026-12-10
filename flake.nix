@@ -23,9 +23,9 @@
         };
         # The other Spectra repos, at their tags (tools/workspace overrides them).
         kit = {
-            # Unreleased (174): the kit branch `nextcloud` until it is tagged; then
+            # Unreleased (174): the kit branch `try` until it is tagged; then
             # the kit's release tag, as in the Cargo dependencies.
-            url = "git+file:///home/jesse/Projects/Private/spectra-org/kit?ref=nextcloud";
+            url = "git+file:///home/jesse/Projects/Private/spectra-org/kit?ref=try";
             inputs = {
                 nixpkgs.follows = "nixpkgs";
                 flake-parts.follows = "flake-parts";
