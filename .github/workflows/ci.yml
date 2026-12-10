@@ -1,0 +1,26 @@
+# Everything is a flake check (nix/flake/): formatting, the text hooks,
+# clippy, the tests, every package, the module and VM checks. One Nix
+# invocation, so each derivation builds once. The VM checks need KVM.
+"on":
+    push:
+        branches:
+            - master
+    pull_request: {}
+    workflow_dispatch: {}
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - name: Enable KVM
+              run: |
+                  echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+                  sudo udevadm control --reload-rules
+                  sudo udevadm trigger --name-match=kvm
+            - uses: cachix/install-nix-action@v31
+              with:
+                  extra_nix_config: |
+                      accept-flake-config = true
+                      system-features = nixos-test benchmark big-parallel kvm
+            - name: nix flake check
+              run: nix flake check -L --keep-going

@@ -1,0 +1,18 @@
+/target
+/result
+/result-*
+/.direnv/
+/.pre-commit-config.yaml
+/AGENTS.local.md
+# tools/workspace and the dry run: [patch] to checkouts side by side
+/.cargo/config.toml
+# The kit's QML (links.txt, tools/kit-link)
+/shell/assets/fonts
+/shell/core
+/shell/designs/minimal/AppWindow.qml
+/shell/designs/minimal/Look.qml
+/shell/designs/minimal/accounts
+/shell/designs/minimal/blocks
+/shell/designs/minimal/motion
+/shell/modules/accounts
+/shell/modules/windows

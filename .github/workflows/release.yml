@@ -1,0 +1,19 @@
+# A pushed v<x.y.z> tag becomes a GitHub Release with that version's
+# CHANGELOG.md section (shell decision 152); by hand with a tag to backfill.
+name: release
+"on":
+    push:
+        tags: ["v*.*.*"]
+    workflow_dispatch:
+        inputs:
+            tag:
+                description: the tag to release, v<x.y.z>
+                required: true
+permissions: {}
+jobs:
+    release:
+        uses: spectra-org/.github/.github/workflows/release.yml@master
+        permissions:
+            contents: write
+        with:
+            tag: ${{ inputs.tag || github.ref_name }}

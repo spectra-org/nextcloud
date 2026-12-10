@@ -1,0 +1,22 @@
+# The formatters' settings live in the repo's own config files (this one,
+# alejandra.toml, rustfmt.toml, .prettierignore), so treefmt, CI and an
+# editor's format-on-save agree. prettier and shfmt read this file.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+# shfmt -s
+simplify = true
+
+[*.md]
+# Two trailing spaces are a line break.
+trim_trailing_whitespace = false
+
+[*.patch]
+# A patch's blank context lines are one space.
+trim_trailing_whitespace = false

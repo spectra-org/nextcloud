@@ -1,0 +1,11 @@
+# The unit's facts (126): what it is, its tier, its decisions and its live test.
+kind = "app"
+tier = "experimental"
+what = "Nextcloud folder sync without the desktop client's windows (nextcloudcmd driven by a service), the shared Nextcloud account other apps can use, and the server calls behind Files' Nextcloud menu, as a service, CLI and window."
+decisions = [174]
+options = ["programs.spectra.nextcloud"]
+config = "nextcloud.toml or config.toml [nextcloud]"
+live = [
+  "nix develop -c cargo test --workspace: the engine against a fake nextcloudcmd, the server calls and notify_push against a local fake Nextcloud",
+  "nix develop -c tools/window-probe/run.sh <outdir>: the window's pages off-screen (look at the PNGs)",
+]

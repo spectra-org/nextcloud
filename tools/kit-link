@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Makes the links links.txt lists (the kit's QML; in the shell also the apps'
+# QML) into checkouts side by side: ../kit, ../music, … (tools/workspace
+# clones them). The links are git-ignored; the Nix packages copy the files in.
+#   tools/kit-link [<dir holding the checkouts>]   default: this repo's parent
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ -f links.txt ] || exit 0
+base=$(cd "${1:-..}" && pwd)
+missing=""
+while read -r path repo target; do
+    case "$path" in "" | "#"*) continue ;; esac
+    if [ ! -d "$base/$repo" ]; then
+        case " $missing " in *" $repo "*) ;; *) missing="$missing $repo" ;; esac
+        continue
+    fi
+    if [ -e "$path" ] && [ ! -L "$path" ]; then
+        echo "kit-link: $path exists and is not a link; left alone" >&2
+        continue
+    fi
+    mkdir -p "$(dirname "$path")"
+    ln -sfn "$(realpath -m --relative-to="$(dirname "$path")" "$base/$repo/$target")" "$path"
+done <links.txt
+if [ -n "$missing" ]; then
+    echo "kit-link: no checkout of:$missing in $base (tools/workspace clones them)" >&2
+    exit 1
+fi

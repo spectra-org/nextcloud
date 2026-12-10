@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# This repo's releases (145, 150): one version for the repo, tagged v<x.y.z>;
+# git-cliff writes CHANGELOG.md. Tags and pushes are the maintainer's.
+#   tools/release [preview]                 the next version and its changelog; changes nothing
+#   tools/release apply [major|minor|patch] bump every version, prepend CHANGELOG.md, refresh
+#                                           Cargo.lock, one commit (on a branch, tree clean)
+#   tools/release tag                       on master after the merge: tag v<version> (local); once
+#                                           pushed, CI makes its GitHub Release (shell decision 152)
+#   tools/release bump <repo> <tag>         pin another Spectra repo at <tag>: the Cargo git
+#                                           dependencies, the flake input and both locks
+# The level: breaking (`unit!:` or a BREAKING footer) is minor before 1.0 and major after,
+# `feat` minor, anything else patch.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ORG=https://github.com/spectra-org
+SKIP='^(docs|Docs|AGENTS|Plan|Merge|chore|tools)[:(]|^release:'
+
+die() {
+    echo "release: $*" >&2
+    exit 1
+}
+version() { sed -n 's/^## \([0-9][0-9.]*\) .*/\1/p' CHANGELOG.md | head -n 1; }
+base() { git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -n 1; }
+manifests() { git ls-files 'Cargo.toml' '*/Cargo.toml' | grep -v '/tests/fixtures/' || true; }
+
+next() { # prints "<version> <level> <commits>", nothing when there is nothing to release
+    local b subjects n breaking=0 feat=0 major minor patch
+    b=$(base)
+    subjects=$(git log "$b..HEAD" --format=%s -- . ':(exclude)CHANGELOG.md' | grep -Ev "$SKIP" || true)
+    [ -n "$subjects" ] || return 0
+    n=$(echo "$subjects" | wc -l)
+    if echo "$subjects" | grep -Eq '^[A-Za-z0-9_-]+(\([^)]*\))?!:' ||
+        git log "$b..HEAD" --format=%B | grep -q '^BREAKING'; then breaking=1; fi
+    echo "$subjects" | grep -Eq '^feat' && feat=1
+    case ${1:-} in major) breaking=1 ;; minor) feat=1 ;; patch) breaking=0 feat=0 ;; "") ;; *) die "level: major|minor|patch" ;; esac
+    IFS=. read -r major minor patch <<<"$(version)"
+    if [ $breaking = 1 ]; then
+        if [ "$major" -ge 1 ]; then echo "$((major + 1)).0.0 breaking $n"; else echo "0.$((minor + 1)).0 breaking $n"; fi
+    elif [ $feat = 1 ]; then echo "$major.$((minor + 1)).0 feature $n"; else echo "$major.$minor.$((patch + 1)) fix $n"; fi
+}
+
+case ${1:-preview} in
+preview)
+    out=$(next) || exit 1
+    [ -n "$out" ] || {
+        echo "nothing to release since $(base)"
+        exit 0
+    }
+    read -r v level n <<<"$out"
+    echo "== $(version) -> $v ($level, $n commits)"
+    git-cliff "$(base)..HEAD" --tag "v$v" --exclude-path CHANGELOG.md 2>/dev/null | sed -n '2,$p' | head -40
+    ;;
+apply)
+    case $(git branch --show-current) in master | main) die "apply on a branch, not master" ;; esac
+    [ -z "$(git status --porcelain --untracked-files=no)" ] || die "the tree must be clean"
+    out=$(next "${2:-}")
+    [ -n "$out" ] || die "nothing to release since $(base)"
+    read -r v _ _ <<<"$out"
+    cur=$(version)
+    # Every version that is the repo's ([workspace.package] or a crate's); others (an
+    # extension manifest, a crate on its own version) are left alone.
+    for f in $(manifests); do sed -i "s/^version = \"$cur\"$/version = \"$v\"/" "$f"; done
+    [ ! -f Cargo.toml ] || cargo metadata --format-version 1 >/dev/null
+    git-cliff "$(base)..HEAD" --tag "v$v" --exclude-path CHANGELOG.md --prepend CHANGELOG.md >/dev/null 2>&1
+    # A blank line before each older version (the prepend joins them).
+    awk 'NR > 2 && /^## / && prev != "" { print "" } { print; prev = $0 }' CHANGELOG.md >CHANGELOG.md.new && mv CHANGELOG.md.new CHANGELOG.md
+    git add -u
+    git commit -q -m "release: v$v"
+    echo "v$v committed; after the merge: tools/release tag"
+    ;;
+tag)
+    [ "$(git branch --show-current)" = master ] || die "tag on master, after the merge"
+    t=v$(version)
+    git rev-parse -q --verify "refs/tags/$t" >/dev/null && die "$t exists"
+    git tag "$t"
+    echo "tagged $t (local): git push origin $t (CI then makes its GitHub Release, 152)"
+    ;;
+bump)
+    repo=${2:?bump <repo> <tag>} tag=${3:?bump <repo> <tag>}
+    case $tag in v[0-9]*) ;; *) die "tag: v<x.y.z>" ;; esac
+    for f in $(manifests); do
+        sed -i "s#\(git = \"$ORG/$repo\", tag = \"\)v[0-9.]*\"#\1$tag\"#" "$f"
+    done
+    sed -i "s#\($ORG/$repo?ref=refs/tags/\)v[0-9.]*\"#\1$tag\"#" flake.nix
+    # shellcheck disable=SC2046 # one path per line
+    git diff --quiet -- flake.nix $(manifests) && die "nothing pins $repo here"
+    [ ! -f Cargo.toml ] || cargo metadata --format-version 1 >/dev/null
+    nix flake update --option tarball-ttl 0 "$repo"
+    echo "$repo at $tag: Cargo.toml, flake.nix and both locks; check, then commit"
+    ;;
+*)
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+    ;;
+esac

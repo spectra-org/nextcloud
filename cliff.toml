@@ -1,0 +1,36 @@
+# git-cliff config for this repo's CHANGELOG.md (129, 145); driven by tools/release.
+# Commits are "unit: subject" (the scope), `unit!: subject` breaks; the unit's
+# paths decide which commits belong to it (--include-path), not the prefix.
+
+[changelog]
+header = "# Changelog\n"
+body = """
+{% if version %}\
+## {{ version | trim_start_matches(pat="v") }} - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else %}\
+## Unreleased
+{% endif %}\
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+{% for commit in commits %}\
+- {{ commit.message | split(pat="\n") | first | trim }} ({{ commit.id | truncate(length=7, end="") }})
+{% endfor %}\
+{% endfor %}
+"""
+footer = ""
+trim = true
+
+[git]
+conventional_commits = false
+filter_unconventional = false
+filter_commits = false
+topo_order = false
+sort_commits = "oldest"
+commit_parsers = [
+  { message = "^[A-Za-z0-9_-]+(\\([^)]*\\))?!:", group = "Breaking" },
+  { message = "^(feat|Feat)", group = "Added" },
+  { message = "^(fix|Fix)", group = "Fixed" },
+  { message = "^release:", skip = true },
+  { message = "^(docs|Docs|AGENTS|Plan|Merge|chore|tools)", skip = true },
+  { message = ".*", group = "Changes" },
+]

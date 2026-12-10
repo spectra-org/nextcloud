@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/nextcloud-core", "crates/nextcloud-service"]
+
+[workspace.package]
+edition = "2024"
+license = "GPL-3.0-only"
+
+# Build speed (109): line tables are enough for backtraces with file:line;
+# full debug info made the debug binaries 140-300 MB each and the links slow.
+# Dependencies carry none. Set `debug = true` locally to step through code.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# A proc-macro member is built with the dev profile by `cargo build` but as a
+# host dependency (no debug info) by `cargo test`: two builds of it, and of every
+# crate above it. One setting for both keeps one build (109).
+[profile.dev.package.spectra-macros]
+debug = false
+
+# Unreleased (174): the kit's shared accounts and Login Flow v2 are on its
+# branch `nextcloud`, not tagged yet; the dependencies name the tag they will
+# take, this points them at a checkout of that branch. Remove it once the kit
+# is tagged (tools/release bump kit <tag>). Nix builds take the flake's kit
+# input instead (its [patch] in .cargo/config.toml wins over this one).
+[patch."https://github.com/spectra-org/kit"]
+spectra-accounts = { path = "/home/jesse/Projects/Private/spectra-org/.worktrees/kit-nextcloud-pin/crates/accounts" }
+spectra-build = { path = "/home/jesse/Projects/Private/spectra-org/.worktrees/kit-nextcloud-pin/crates/build" }
+spectra-macros = { path = "/home/jesse/Projects/Private/spectra-org/.worktrees/kit-nextcloud-pin/crates/macros" }
+spectra-qsapp = { path = "/home/jesse/Projects/Private/spectra-org/.worktrees/kit-nextcloud-pin/crates/qsapp" }
+spectra-rt = { path = "/home/jesse/Projects/Private/spectra-org/.worktrees/kit-nextcloud-pin/crates/rt" }
+spectra-secret = { path = "/home/jesse/Projects/Private/spectra-org/.worktrees/kit-nextcloud-pin/crates/secret" }
+spectra-servicekit = { path = "/home/jesse/Projects/Private/spectra-org/.worktrees/kit-nextcloud-pin/crates/servicekit" }

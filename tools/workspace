@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Every Spectra repo side by side, built against each other before anything is
+# tagged (145). <dir> defaults to this repo's parent.
+#   tools/workspace clone [<dir>]   clone the repos missing in <dir> (SPECTRA_GIT_BASE
+#                                   overrides https://github.com/spectra-org)
+#   tools/workspace link [<dir>]    in every checkout: tools/kit-link, and a
+#                                   .cargo/config.toml whose [patch] points the
+#                                   Spectra git dependencies at the checkouts
+#   tools/workspace unlink [<dir>]  remove those .cargo/config.toml files again
+#   tools/workspace nix <args…>     nix <args…> in this repo with every Spectra
+#                                   input overridden by its checkout (path:)
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+repos="kit music calendar home theming vault files phone nextcloud shell"
+org=https://github.com/spectra-org
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+
+deps() { [ -f "$1/nix/deps.nix" ] && grep -o '"[a-z]*"' "$1/nix/deps.nix" | tr -d '"' || true; }
+members() { sed -n '/^members = \[/,/^\]/s/^ *"\([^"]*\)",*$/\1/p' "$1/Cargo.toml"; }
+name() { sed -n 's/^name = "\(.*\)"$/\1/p' "$1/Cargo.toml" | head -n 1; }
+
+case "$cmd" in
+clone)
+    base=$(cd "${1:-$here/..}" && pwd)
+    for r in $repos; do
+        [ -d "$base/$r" ] || git clone "${SPECTRA_GIT_BASE:-$org}/$r" "$base/$r"
+    done
+    ;;
+link | unlink)
+    base=$(cd "${1:-$here/..}" && pwd)
+    for r in $repos; do
+        d=$base/$r
+        [ -d "$d" ] || continue
+        if [ "$cmd" = unlink ]; then
+            rm -f "$d/.cargo/config.toml"
+            continue
+        fi
+        [ -x "$d/tools/kit-link" ] && "$d/tools/kit-link" "$base"
+        [ -n "$(deps "$d")" ] || continue
+        mkdir -p "$d/.cargo"
+        {
+            echo "# tools/workspace: the Spectra git dependencies from the checkouts beside this one."
+            for dep in $(deps "$d"); do
+                echo "[patch.\"$org/$dep\"]"
+                for m in $(members "$base/$dep"); do
+                    n=$(name "$base/$dep/$m")
+                    # Only what Cargo.lock has: an unused patch would change the lock.
+                    grep -q "^name = \"$n\"$" "$d/Cargo.lock" 2>/dev/null || continue
+                    echo "$n = { path = \"$base/$dep/$m\" }"
+                done
+            done
+        } >"$d/.cargo/config.toml"
+    done
+    ;;
+nix)
+    base=$(cd "$here/.." && pwd)
+    args=()
+    for dep in $(deps "$here"); do args+=(--override-input "$dep" "path:$base/$dep"); done
+    # The overrides go right after the subcommand (`develop -c <cmd>` ends nix's own args).
+    n=1
+    [ "${1-}" = flake ] && n=2
+    exec nix "${@:1:n}" "${args[@]}" "${@:n+1}"
+    ;;
+*)
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+    ;;
+esac

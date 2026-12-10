@@ -1,0 +1,27 @@
+#!/bin/sh
+# clippy -D warnings on only the crates the given files belong to. A change
+# to the root Cargo.toml or Cargo.lock checks the whole workspace.
+set -eu
+cd "$(dirname "$0")/../.."
+pkgs=""
+all=0
+for f in "$@"; do
+    case "$f" in
+    Cargo.toml | Cargo.lock)
+        all=1
+        continue
+        ;;
+    esac
+    d=$(dirname "$f")
+    while [ "$d" != "." ] && [ ! -f "$d/Cargo.toml" ]; do d=$(dirname "$d"); done
+    [ "$d" = "." ] && continue
+    name=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$d/Cargo.toml" | head -n 1)
+    [ -n "$name" ] || continue
+    case " $pkgs " in *" -p $name "*) ;; *) pkgs="$pkgs -p $name" ;; esac
+done
+if [ "$all" = 1 ]; then
+    exec cargo clippy -q --workspace --all-targets -- -D warnings
+fi
+[ -n "$pkgs" ] || exit 0
+# shellcheck disable=SC2086 # one word per -p and crate name
+exec cargo clippy -q --all-targets $pkgs -- -D warnings

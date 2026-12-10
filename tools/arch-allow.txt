@@ -1,0 +1,9 @@
+# Exceptions to the tree checks (spectra-lint, the kit's lint crate). The list may only shrink.
+
+# scroll <file> <why>: a scroll view that keeps Qt's own wheel (091).
+
+# size <file> <lines>: may not grow; split it, then lower or remove the line.
+
+# hyprland <design file>: imports Quickshell.Hyprland (016).
+
+# module-import <module file> <module>: a module importing another.

@@ -1,0 +1,3 @@
+# gitleaks' default rules; a repo with known fake test secrets lists them here.
+[extend]
+useDefault = true

@@ -1,0 +1,8 @@
+# qmlformat formats the QML JS libraries; prettier only the web and Node JS.
+*.js
+# Left alone, as in treefmt's excludes.
+*.md
+*.html
+nix/options/generated/
+crates/*/tests/fixtures/
+tools/files-keys-test/keymap.json

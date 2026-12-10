@@ -1,0 +1,23 @@
+# Everything is a flake check (nix/flake/): formatting, the text hooks,
+# clippy, the tests, every package, the module and VM checks. One Nix
+# invocation, so each derivation builds once. The same job as
+# .github/workflows/ci.yml; the VM checks need a runner with KVM.
+"on":
+    push:
+        branches:
+            - master
+    pull_request: {}
+    workflow_dispatch: {}
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            # A self-hosted runner with the host's Nix can drop this step.
+            - uses: https://github.com/cachix/install-nix-action@v31
+              with:
+                  extra_nix_config: |
+                      accept-flake-config = true
+                      system-features = nixos-test benchmark big-parallel kvm
+            - name: nix flake check
+              run: nix flake check -L --keep-going
