@@ -47,11 +47,24 @@ fn parse(url: &str) -> Option<(bool, String, u16)> {
 
 // ring is the provider this build has (as home's WebSocket); its post-quantum
 // key exchange is aws-lc's only.
+/// The system's CAs (`tls`), Mozilla's when it has none.
+pub fn root_store(system: &[ureq::tls::Certificate<'static>]) -> RootCertStore {
+    if system.is_empty() {
+        return RootCertStore {
+            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+        };
+    }
+    let mut roots = RootCertStore::empty();
+    let ders = system
+        .iter()
+        .map(|c| rustls::pki_types::CertificateDer::from(c.der().to_vec()));
+    roots.add_parsable_certificates(ders);
+    roots
+}
+
 #[allow(deprecated)]
 fn tls_config() -> Arc<ClientConfig> {
-    let roots = RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-    };
+    let roots = root_store(crate::tls::system_roots());
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

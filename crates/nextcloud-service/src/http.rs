@@ -115,6 +115,15 @@ pub type Transport =
 const USER_AGENT: &str = "Spectra nextcloud";
 const BODY_LIMIT: u64 = 512 * 1024 * 1024;
 
+/// The system's CAs (`tls`), Mozilla's when it has none.
+pub fn root_certs(system: &[ureq::tls::Certificate<'static>]) -> ureq::tls::RootCerts {
+    if system.is_empty() {
+        ureq::tls::RootCerts::WebPki
+    } else {
+        ureq::tls::RootCerts::new_with_certs(system)
+    }
+}
+
 /// Blocking ureq on the blocking pool, 60 s per request; any status is a
 /// response (the caller decides).
 pub fn system_transport() -> Transport {
@@ -124,6 +133,11 @@ pub fn system_transport() -> Transport {
         .http_status_as_error(false)
         .allow_non_standard_methods(true)
         .user_agent(USER_AGENT)
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .root_certs(root_certs(crate::tls::system_roots()))
+                .build(),
+        )
         .build();
     let agent = ureq::Agent::from(config);
     Arc::new(move |req: Request| {
