@@ -1,0 +1,44 @@
+[package]
+name = "spectra-nextcloud"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "spectra-nextcloud"
+path = "src/main.rs"
+
+# The Nextcloud service: `spectra-nextcloud serve` (folder sync driving
+# nextcloudcmd, the shared account, the server calls Files uses), its CLI
+# and its window. Builds on spectra-nextcloud-core and the kit only.
+[dependencies]
+anyhow = "1.0.104"
+async-tungstenite = { version = "0.35", default-features = false, features = [
+  "handshake",
+  "futures-03-sink",
+] }
+base64 = "0.23.1"
+futures-rustls = { version = "0.26", default-features = false, features = [
+  "ring",
+  "tls12",
+] }
+http = "1"
+quick-xml = "0.38"
+rustix = { version = "1", features = ["fs", "process"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+spectra-accounts = { git = "https://github.com/spectra-org/kit", tag = "v0.3.0" }
+spectra-nextcloud-core = { path = "../nextcloud-core" }
+spectra-qsapp = { git = "https://github.com/spectra-org/kit", tag = "v0.3.0" }
+spectra-rt = { git = "https://github.com/spectra-org/kit", tag = "v0.3.0" }
+spectra-secret = { git = "https://github.com/spectra-org/kit", tag = "v0.3.0" }
+spectra-servicekit = { git = "https://github.com/spectra-org/kit", tag = "v0.3.0" }
+ureq = "3"
+webpki-roots = "1"
+zbus = { version = "6.1.0", default-features = false, features = [
+  "default-rt",
+  "proxy",
+] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
