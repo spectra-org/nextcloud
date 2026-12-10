@@ -76,3 +76,10 @@ if grep -qE "TypeError|ReferenceError|not a type|is not defined|is not installed
     echo "run.sh: the probe failed (log above)" >&2
     exit 1
 fi
+# One open per press: Continue, then the later "Open the page again"; a
+# double click on Continue must not open the page a second time.
+opened=$(cat "$rt/opened" 2>/dev/null | wc -l)
+if [ "$opened" != 2 ]; then
+    echo "run.sh: the login page opened $opened times, expected 2 (Continue, then Open the page again)" >&2
+    exit 1
+fi

@@ -40,7 +40,7 @@ AccountServiceAdd {
     labels: ["Server", "Sign in", "Done"]
     stepsAgain: false
     title: waiting ? "Approve in your browser" : again ? "Sign in to " + (again.host || "Nextcloud") + " again" : "Sign in to Nextcloud"
-    browserAgain: waiting && browserUrl !== ""
+    browserAgain: waiting && browserUrl !== "" && againArmed
     primaryShown: !waiting
     primaryText: "Continue in the browser"
     busyText: "Starting the sign-in…"
@@ -107,7 +107,23 @@ AccountServiceAdd {
     }
 
     property bool copied: false
-    onWaitingChanged: copied = false
+    // "Open the page again" takes Continue's place: a second press there
+    // (a double click, or a browser slow to show) would open the page a
+    // second time, so it comes only after a moment.
+    property bool againArmed: false
+    Timer {
+        id: arm
+        interval: 3000
+        onTriggered: root.againArmed = true
+    }
+    onWaitingChanged: {
+        copied = false;
+        againArmed = false;
+        if (waiting)
+            arm.restart();
+        else
+            arm.stop();
+    }
     // A sign-in under way keeps the window on the account (its end must
     // not flip it to the folders).
     onBusyChanged: if (busy)
