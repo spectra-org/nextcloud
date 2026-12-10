@@ -169,6 +169,16 @@ pub async fn run(hub: &Hub, m: ClientMsg) -> Res<Vec<ServerMsg>> {
             let remote = remote_of(hub, &target)?;
             let i = dav::info(&nc, &remote).await.map_err(kind)?;
             let items = activity::of_file(&nc, &i.fileid).await.map_err(kind)?;
+            // The admin turned the app off (or on): the menu follows.
+            let offered = hub
+                .state
+                .borrow()
+                .account
+                .as_ref()
+                .is_some_and(|a| a.activity);
+            if offered != items.is_some() {
+                hub.account.send(crate::account::Msg::Recheck);
+            }
             Ok(vec![ServerMsg::Activity {
                 seq,
                 available: items.is_some(),

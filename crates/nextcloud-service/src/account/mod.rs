@@ -90,6 +90,8 @@ pub enum Msg {
     Done(u64, Result<SignedIn, FlowError>),
     Server(Result<(ocs::User, ocs::Caps), CallError>),
     Push(bool),
+    /// A call found the server's apps changed (activity): ask it again.
+    Recheck,
 }
 
 #[derive(Clone)]
@@ -201,6 +203,7 @@ impl Actor {
                 Msg::Done(r, out) => self.done(r, out).await,
                 Msg::Server(r) => self.on_server(r),
                 Msg::Push(up) => self.push_up = up,
+                Msg::Recheck => self.check(),
             }
             self.publish();
         }

@@ -316,6 +316,27 @@ async fn the_menus_calls() {
     assert!(matches!(ask(&mut l, m).await, ServerMsg::Done { error, .. } if error == "not_synced"));
 }
 
+// The admin disabled the activity app: the call says so, and the account
+// stops offering it (the menu hides "Activity…") without a restart.
+#[spectra_rt::test]
+async fn activity_gone_from_the_server_is_hidden() {
+    let r = start();
+    let mut l = signed_in(&r).await;
+    l.send(&ClientMsg::Status { seq: 2 }).await.unwrap();
+    state_where(&mut l, |s| s.account.as_ref().is_some_and(|a| a.activity)).await;
+    r.fake.data.lock().unwrap().activity_app = false;
+    let file = r.docs().join("report.odt").display().to_string();
+    let m = ClientMsg::Activity {
+        seq: 3,
+        target: Target::local(file),
+    };
+    let ServerMsg::Activity { available, .. } = ask(&mut l, m).await else {
+        panic!()
+    };
+    assert!(!available);
+    state_where(&mut l, |s| s.account.as_ref().is_some_and(|a| !a.activity)).await;
+}
+
 #[spectra_rt::test]
 async fn folders_added_paused_and_conflicts_kept() {
     let r = start();
