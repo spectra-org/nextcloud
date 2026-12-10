@@ -27,6 +27,12 @@
                     inherit pkgs;
                     inherit (config.packages) spectra-nextcloud;
                 };
+                # The account (Login Flow v2, a real keyring, sign out everywhere)
+                # and Files' menu calls against a real Nextcloud over HTTPS.
+                vm-ocs = import ../vm/ocs.nix {
+                    inherit pkgs;
+                    inherit (config.packages) spectra-nextcloud;
+                };
                 lint = pkgs.runCommand "spectra-lint-check" {} ''
                     ${lint}/bin/spectra-lint ${../..}
                     touch $out

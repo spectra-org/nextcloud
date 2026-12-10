@@ -15,12 +15,12 @@ The brief for this repo; the project-wide rules follow at the end. Tier: experim
 - The kit is pinned to its branch `nextcloud` until it is tagged: `[patch]` in `Cargo.toml` (a worktree of that branch) and the flake input `kit`. Replace both with the tag (`tools/release bump kit <tag>`).
 - `tools/kit-link` (run by the dev shell) links `../kit`, which may be on another branch than the pin: for the window, link a checkout of the kit's `nextcloud` branch (`tools/kit-link <dir holding it as kit>`); the probe takes `KIT=<checkout>`.
 - Our own runs write into the folders: changes seen during a run count only when the file is newer than the run's start (the run keeps the server's times).
-- notify_push sends `notify_file` for our own uploads too: ignored during a run and 5 s after.
+- notify_push sends `notify_file` for our own uploads too: during a run and 5 s after it, it only moves one more run to the end of that time (never dropped: it may be a real change).
 - `serve` waits on SIGTERM/SIGINT (not `Send`): tests run it on a thread of its own.
 
 ## Live test
 1. `nix develop -c cargo test --workspace` (the engine against a fake nextcloudcmd, the calls and notify_push against a fake Nextcloud, the service end to end).
-   `nix build .#checks.x86_64-linux.vm-sync -L` (KVM, about 2 min): the service against a real Nextcloud with notify_push and the real nextcloudcmd in a VM (`docs/details.md`, "Checked against a real server").
+   `nix build .#checks.x86_64-linux.vm-sync -L` (KVM, about 4 min) and `.#checks.x86_64-linux.vm-ocs` (about 2 min, HTTPS, Login Flow v2, the keyring, Files' calls): the service against a real Nextcloud with notify_push and the real nextcloudcmd in a VM (`docs/details.md`, "Checked against a real server").
 2. `KIT=<kit checkout on nextcloud> nix develop -c tools/window-probe/run.sh <outdir>`: look at the PNGs.
 3. Only with a throwaway Nextcloud (never the owner's server or folders), inside `tools/sandbox --net`: `SPECTRA_NEXTCLOUD_CONFIG=<test toml> spectra-nextcloud serve`, a folder pair in a temp dir, `login <throwaway server>` with a `password_file` account instead of the keyring.
 
