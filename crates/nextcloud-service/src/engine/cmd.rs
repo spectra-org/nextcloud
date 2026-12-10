@@ -2,7 +2,8 @@
 //! one ([`Nextcloudcmd`]) runs
 //! `nextcloudcmd --non-interactive --confdir <dir> [--unsyncedfolders f]
 //! [--exclude f] [-h] --path <remote> <local> <server>` with the login in
-//! `NC_USER`/`NC_PASSWORD` (never in argv); tests point it at a fake script.
+//! `NC_USER`/`NC_PASSWORD` (never in argv) and its log on stderr; tests
+//! point it at a fake script.
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -63,6 +64,19 @@ impl Job {
         ]);
         a
     }
+
+    /// The environment: the login (never in argv), and Qt's log on
+    /// stderr: under systemd it goes to the journal otherwise, and the
+    /// run's log (progress, per-file errors) never reaches us.
+    pub fn env(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("NC_USER", self.user.clone()),
+            ("NC_PASSWORD", self.password.clone()),
+            ("QT_FORCE_STDERR_LOGGING", "1".into()),
+            // Never the GUI client's settings or a desktop's wallet.
+            ("QT_QPA_PLATFORM", "offscreen".into()),
+        ]
+    }
 }
 
 /// How a run ended: its exit code (`None`: killed) and its last log lines.
@@ -92,10 +106,7 @@ impl Engine for Nextcloudcmd {
         Box::pin(async move {
             let mut child = Command::new(&program)
                 .args(job.args())
-                .env("NC_USER", &job.user)
-                .env("NC_PASSWORD", &job.password)
-                // Never the GUI client's settings or a desktop's wallet.
-                .env("QT_QPA_PLATFORM", "offscreen")
+                .envs(job.env())
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
@@ -168,5 +179,26 @@ mod tests {
                 "https://c.example"
             ]
         );
+    }
+
+    #[test]
+    fn the_log_comes_back_on_stderr() {
+        let j = Job {
+            local: "/h/D".into(),
+            remote: "/D".into(),
+            server: "https://c.example".into(),
+            user: "alice".into(),
+            password: "pw".into(),
+            confdir: "/s/conf".into(),
+            unsynced: None,
+            exclude: None,
+            hidden: false,
+        };
+        let env = j.env();
+        let get = |k: &str| env.iter().find(|(n, _)| *n == k).map(|(_, v)| v.as_str());
+        assert_eq!(get("NC_USER"), Some("alice"));
+        assert_eq!(get("NC_PASSWORD"), Some("pw"));
+        // Under systemd Qt logs to the journal, not to our pipe.
+        assert_eq!(get("QT_FORCE_STDERR_LOGGING"), Some("1"));
     }
 }
