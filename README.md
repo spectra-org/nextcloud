@@ -1,0 +1,81 @@
+# Spectra Nextcloud
+
+Your Nextcloud folders synced without the desktop client's windows, and one Nextcloud account the other Spectra apps can use. The sync engine is Nextcloud's own (`nextcloudcmd`, the desktop client's libnextcloudsync with no UI); this app runs it when something changed and keeps the state, the account and the calls Files' Nextcloud menu needs. It never opens a browser or a window by itself. It works on its own or with the [Spectra shell](https://github.com/spectra-org/shell).
+
+| What | Supported |
+| --- | --- |
+| Sync | folder pairs from the config or added here, selective sync (`skip`), excludes, hidden files, pause and resume, sync now |
+| When | local changes (inotify, debounced), a timer, the server's notify_push when it has it |
+| State | per folder and per file: synced, pending, syncing, conflict, error, shared |
+| Account | Login Flow v2 (your server's page, an app password in the keyring) or a config's `password_file`; shared with the other apps or kept to this one; sign out everywhere |
+| Server calls | share link and options (password, expiry, people), internal link, versions (list, restore, open a copy), activity, the WebDAV address for Places |
+| Conflicts | found by the client's names; keep mine, theirs or both |
+
+## Install
+
+```nix
+# flake.nix
+inputs.spectra-nextcloud.url = "github:spectra-org/nextcloud";
+
+# home-manager
+imports = [ inputs.spectra-nextcloud.homeManagerModules.default ];
+programs.spectra.nextcloud = {
+  enable = true;
+  settings.sync.folders = [
+    { local = "~/Documents"; remote = "/Documents"; }
+    { local = "~/Pictures"; remote = "/Photos"; skip = [ "/Photos/Raw" ]; }
+  ];
+};
+```
+
+Then `spectra-nextcloud login https://cloud.example.org` (or the window's Account page), `spectra-nextcloud status`.
+
+Settings go under `programs.spectra.nextcloud.settings` or in `~/.config/spectra/nextcloud.toml`:
+
+```toml
+[sync]
+poll_secs = 300         # a run per folder this often even without changes
+debounce_secs = 3       # local changes settle before a run
+hidden = true           # sync dotfiles (nextcloudcmd -h)
+exclude = ["*.tmp", ".~lock.*"]
+
+[[sync.folders]]
+local = "~/Documents"
+remote = "/Documents"
+
+[[sync.folders]]
+local = "~/Videos"
+remote = "/Videos"
+paused = true
+
+# Optional: the account from the config (sops-nix, agenix), locked in the app.
+[account]
+server = "https://cloud.example.org"
+user = "alice"
+password_file = "/run/secrets/nextcloud-app-password"
+```
+
+The login is never in the config otherwise: it lives in `<state>/spectra/accounts.json` (no secret) and the keyring.
+
+## Switching from the Nextcloud client
+
+1. Quit the Nextcloud desktop client and keep it from starting again (its autostart is `~/.config/autostart/Nextcloud.desktop`, written by the client itself). Never run two sync engines on the same folders.
+2. Put the client's folder pairs into `[[sync.folders]]` (its "ignore hidden files" off is `hidden = true`).
+3. Sign in once (`spectra-nextcloud login <server>`).
+
+nextcloudcmd names its journal `.sync_<hash>.db` from the same rule as the GUI client (user, server, remote folder), so it probably picks up the client's journal and does not download everything again. That is unproven: try it on a test server or a small folder first. Without the journal, unchanged files are matched by size and time.
+
+## How it works now
+
+- `spectra-nextcloud serve` (the user unit `spectra-nextcloud`, started at login) runs one `nextcloudcmd --non-interactive --confdir <its own> [--unsyncedfolders f] [--exclude f] [-h] --path <remote> <local> <server>` per folder pair at a time, the login in `NC_USER`/`NC_PASSWORD` (never on the command line). Its own confdir: it never reads the GUI client's settings.
+- A run starts at start, when a local change settled (inotify on every folder of the pair, `debounce_secs`), on the timer (`poll_secs`), when notify_push says a file changed (when the server has it), and on Sync now. A failed run retries after 30 s, doubling up to `poll_secs`.
+- Per-file state is our own, never the client's journal: pending = changed here since the last good run (the watcher); syncing = those while a run goes; conflict = the client's conflict names after each run; error = files the run's log named in an error; shared = the server's shares after each good run. A change on the server shows only as the folder's pending (`remote_changed`) until the next run. Progress and per-file errors come from nextcloudcmd's log as a best effort ("Syncing…" when it says nothing usable).
+- A failed run asks the server who we are (OCS user): 401 is a refused app password (state `signin`, "Sign in again"), anything else is offline or the run's error.
+- No account, or a refused app password: the state is `signin`, and one notification per session with a "Sign in" action (it opens the window). The browser opens only on the user's press in the window, or from `spectra-nextcloud login`, which the user ran.
+- The account: the config's `[account]` is declared into the shared file at start (locked). A sign-in in the window keeps the app password in the keyring at `spectra/<name>` and the account in the shared file ("Let my other apps use this account", on by default), or this app's own (`nextcloud/<name>`). "Sign out everywhere" revokes the app password on the server and removes it; the apps using it ("Used by") are signed out too.
+- Clients talk to it over `$XDG_RUNTIME_DIR/spectra-nextcloud.sock` (`docs/protocol.md`). The CLI starts it when none runs. Files follows the folders it lists (`paths`) and asks for the menu's calls; it never holds the password.
+- The window (`spectra-nextcloud app`): Folders (each pair's state, pause, sync now) and Account (Server with the share box, waiting with "Open the page again", Done with the facts and "Used by").
+
+## Licence
+
+GPL-3.0-only (`LICENSE`). Shared code comes from the [kit](https://github.com/spectra-org/kit). nextcloudcmd is Nextcloud's (GPL-2.0-or-later), run as a separate program; no Nextcloud code is in this repo.

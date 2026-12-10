@@ -18,10 +18,9 @@
         checks =
             {
                 workspace-clippy = config.packages.spectra-workspace.clippy;
-                # The kdeconnectd tests run against a fake on a dbus-daemon of their own.
-                workspace-tests = config.packages.spectra-workspace.tests.overrideAttrs (o: {
-                    nativeBuildInputs = (o.nativeBuildInputs or []) ++ [pkgs.dbus];
-                });
+                # The engine against a fake nextcloudcmd (/bin/sh), the server calls
+                # against a fake Nextcloud on the sandbox's loopback.
+                workspace-tests = config.packages.spectra-workspace.tests;
                 lint = pkgs.runCommand "spectra-lint-check" {} ''
                     ${lint}/bin/spectra-lint ${../..}
                     touch $out

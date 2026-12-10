@@ -1,0 +1,18 @@
+# The docs site's Apps page of the Nextcloud app (147): how it runs and what it
+# supports. Facts from the code; keep it short.
+module = "spectra-nextcloud"
+alone = "The sync service, the CLI and the window"
+shell_adds = "Nothing yet"
+
+standalone = [
+  "Folder pairs (`[[sync.folders]]`, or `spectra-nextcloud add`), synced by nextcloudcmd when a local change settled, on a timer, and when the server's notify_push says so.",
+  "Per folder and per file: synced, pending, syncing, conflict, error, shared; conflicts kept as mine, theirs or both.",
+  "Share link and options, internal link, versions, activity, over the server's APIs (for Files).",
+  "`spectra-nextcloud status`, `sync`, `pause`, `resume`, `folders`, `login`, `logout`; the window (`spectra-nextcloud app`).",
+]
+with_shell = [
+  "Nothing yet: the bar entry, Files' emblems and menu, and the account under Places come with decision 174's other parts.",
+]
+accounts = [
+  "One Nextcloud account (Login Flow v2: your server's page, an app password in the keyring), shared with the other apps or kept to this one; or declared in the config with a `password_file`.",
+]
