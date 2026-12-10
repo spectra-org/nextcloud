@@ -277,7 +277,8 @@ impl Actor {
                     if cfg.paused && !p.cfg.paused {
                         p.stop();
                     }
-                    if !cfg.paused && p.cfg.paused {
+                    // A new skip list takes effect on a run.
+                    if !cfg.paused && (p.cfg.paused || cfg.skip != p.cfg.skip) {
                         p.due = Some(now);
                     }
                     p.cfg = cfg.clone();

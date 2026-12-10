@@ -252,3 +252,71 @@ async fn the_server_says_what_is_shared() {
     let e = r.h.files.borrow()[0].entries("");
     assert!(e.iter().any(|x| x.name == "report.odt" && x.shared));
 }
+
+/// The skip list nextcloudcmd got on its last run (`None`: no list).
+fn last_unsynced(r: &Rig) -> Option<String> {
+    let args = std::fs::read_to_string(r.bin("args")).unwrap();
+    let last = args.lines().last().unwrap().to_string();
+    let f = last.split("--unsyncedfolders ").nth(1)?.split(' ').next()?;
+    Some(std::fs::read_to_string(f).unwrap())
+}
+
+// nextcloudcmd keeps the journal's selective-sync list when it gets none or
+// an empty one (cmd.cpp's selectiveSyncFixup runs only for a non-empty
+// list): un-skipping must still hand it a list, without the folder.
+#[spectra_rt::test]
+async fn a_skip_change_runs_and_unskipping_clears_the_list() {
+    let r = rig(false);
+    r.folder_where(|f| f.last_sync.is_some()).await;
+    let mut cfg = pair(&r.root(), false);
+    cfg.skip = vec!["/Documents/Raw".into()];
+    let s = setup(r.t.path(), &r.fake, vec![cfg.clone()]);
+    r.h.send(Msg::Setup(s));
+    r.folder_where(|f| f.last_sync.is_some() && f.state == PairState::Idle)
+        .await;
+    let wait = async {
+        while r.runs() < 2 {
+            spectra_rt::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    spectra_rt::time::timeout(Duration::from_secs(5), wait)
+        .await
+        .expect("a skip change starts a run");
+    assert_eq!(last_unsynced(&r).as_deref(), Some("Raw/\n"));
+    cfg.skip.clear();
+    r.h.send(Msg::Setup(setup(r.t.path(), &r.fake, vec![cfg])));
+    let wait = async {
+        while r.runs() < 3 {
+            spectra_rt::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    spectra_rt::time::timeout(Duration::from_secs(5), wait)
+        .await
+        .expect("un-skipping starts a run");
+    let list = last_unsynced(&r).expect("a list, so the old one is replaced");
+    assert!(!list.contains("Raw/"), "{list}");
+    assert!(!list.trim().is_empty() && !list.trim_start().starts_with('#'));
+}
+
+// A proxy before a stopped PHP (or maintenance mode) answers 502/503/504:
+// the server is unreachable, as when the host is down.
+#[spectra_rt::test]
+async fn a_gateway_error_is_offline() {
+    let r = rig(false);
+    r.folder_where(|f| f.last_sync.is_some()).await;
+    std::fs::write(r.bin("fail"), "").unwrap();
+    for status in [502, 503, 504] {
+        r.fake.data.lock().unwrap().down = Some(status);
+        r.h.send(Msg::SyncNow(None));
+        let f = r
+            .folder_where(|f| f.error.as_deref() == Some("offline"))
+            .await;
+        assert_eq!(f.state, PairState::Error, "{status}");
+        r.fake.data.lock().unwrap().down = None;
+        std::fs::remove_file(r.bin("fail")).unwrap();
+        r.h.send(Msg::SyncNow(None));
+        r.folder_where(|f| f.state == PairState::Idle).await;
+        std::fs::write(r.bin("fail"), "").unwrap();
+    }
+    assert_eq!(r.refused.load(Ordering::SeqCst), 0);
+}

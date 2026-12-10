@@ -39,6 +39,22 @@ fn write_list(path: &Path, lines: &[String]) -> std::io::Result<Option<PathBuf>>
     Ok(Some(path.to_path_buf()))
 }
 
+/// A selective-sync entry no server folder can match (Nextcloud refuses
+/// a backslash in a name).
+const NOTHING_SKIPPED: &str = "\\spectra-nothing-skipped/";
+
+/// The list nextcloudcmd gets: never empty, as it keeps the journal's old
+/// list when it gets none or an empty one (its `selectiveSyncFixup`), and
+/// an un-skipped folder would never come back.
+fn unsynced_list(cfg: &super::pair::PairCfg) -> Vec<String> {
+    let l = cfg.unsynced();
+    if l.is_empty() {
+        vec![NOTHING_SKIPPED.into()]
+    } else {
+        l
+    }
+}
+
 fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -92,7 +108,7 @@ impl Actor {
                 server: creds.base.clone(),
                 user: creds.user.clone(),
                 password: creds.password.clone(),
-                unsynced: write_list(&confdir.join("unsynced.lst"), &p.cfg.unsynced())?,
+                unsynced: write_list(&confdir.join("unsynced.lst"), &unsynced_list(&p.cfg))?,
                 exclude: write_list(&dir.join("exclude.lst"), &sync.exclude)?,
                 confdir: confdir.clone(),
                 hidden: sync.hidden,
@@ -250,7 +266,8 @@ impl Actor {
                     (self.ctx.refused)();
                 }
             }
-            Err(CallError::Net(_)) => {
+            // A proxy before a stopped PHP, or maintenance: unreachable too.
+            Err(CallError::Net(_) | CallError::Server(502..=504)) => {
                 if let Some(p) = self.pairs.get_mut(id) {
                     p.error = Some("offline".into());
                 }

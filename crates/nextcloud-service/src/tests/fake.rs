@@ -31,6 +31,8 @@ pub struct Data {
     pub push_url: Option<String>,
     /// Login Flow v2: polls answered 404 before it is approved.
     pub login_pending: u32,
+    /// Every request answered with this status (a proxy before a stopped PHP).
+    pub down: Option<u16>,
     /// "METHOD path" of every request.
     pub log: Vec<String>,
 }
@@ -189,6 +191,9 @@ impl Fake {
             .unwrap()
             .log
             .push(format!("{} {}", r.method, r.path));
+        if let Some(s) = self.data.lock().unwrap().down {
+            return (s, "text/html", b"Bad Gateway".to_vec());
+        }
         if r.path.starts_with("/index.php/login/v2") || r.path.starts_with("/login/v2") {
             return super::fake_routes::login(self, r);
         }
