@@ -58,24 +58,33 @@ pub fn repair_hint(user: &str, remote: &str, file: &str) -> String {
     format!("occ files:scan {user} --path=\"{user}/files{dir}\"")
 }
 
+/// A 5xx answer: nextcloudcmd 35's `Network request error "Error
+/// transferring <url> - server replied: Service Unavailable" HTTP status
+/// 503`, or an older `Server replied "503 …"`.
 fn is_5xx(line: &str) -> bool {
     let l = line.to_lowercase();
-    ["500 ", "502 ", "503 ", "504 "]
-        .iter()
-        .any(|c| l.contains(&format!("replied \\\"{c}")) || l.contains(&format!("replied \"{c}")))
-        || l.contains("service unavailable")
-        || l.contains("internal server error")
+    l.contains("http status 5")
+        || ["500 ", "502 ", "503 ", "504 "].iter().any(|c| {
+            l.contains(&format!("replied \\\"{c}")) || l.contains(&format!("replied \"{c}"))
+        })
 }
 
-/// A GET's file in a log line, relative to the pair's server folder:
-/// `GET https://…/remote.php/dav/files/<user>/<remote>/<rel>`.
+/// The file a failed transfer names, relative to the pair's server folder:
+/// `Error transferring https://…/remote.php/dav/files/<user>/<remote>/<rel>
+/// - server replied: …` (the path unencoded, spaces and all), or a quoted
+/// `GET https://…` (encoded).
 fn get_url_path(line: &str, remote: &str) -> Option<String> {
     const DAV: &str = "/remote.php/dav/files/";
-    let at = line.find("GET ")?;
+    let at = line
+        .find("Error transferring ")
+        .or_else(|| line.find("GET "))?;
     let rest = &line[at..];
     let dav = rest.find(DAV)? + DAV.len();
     let url = &rest[dav..];
-    let end = url.find(['"', '\\', ' ']).unwrap_or(url.len());
+    let end = url
+        .find(" - server replied")
+        .or_else(|| url.find(['"', '\\']))
+        .unwrap_or(url.len());
     let (_, path) = url[..end].split_once('/')?;
     let path = format!("/{}", decode(path));
     let base = remote.trim_end_matches('/');
