@@ -288,6 +288,13 @@ Singleton {
             };
         case "syncing":
             {
+                // Slowed by something the user can fix (the desktop client
+                // holding the journal): a warning, not a failure.
+                if (f.warning)
+                    return {
+                        text: "Syncing · " + f.warning.reason,
+                        tone: "warn"
+                    };
                 const p = f.progress;
                 const n = p ? (p.files_total ? p.files_done + " of " + p.files_total + " files" : plural(p.files_done, "file", "files") + " done") : "";
                 return {

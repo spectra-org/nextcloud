@@ -42,6 +42,16 @@ pub enum PathState {
     Conflict,
 }
 
+/// Why a running sync is slow, and what to do (`FolderState::warning`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Warning {
+    /// `other_client`.
+    pub kind: String,
+    /// In plain words.
+    pub reason: String,
+}
+
 /// A run's progress, from nextcloudcmd's log as a best effort: `None` when
 /// the log said nothing usable (show "Syncing…").
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +109,11 @@ pub struct FolderState {
     /// While a run goes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<Progress>,
+    /// While a run goes and something slows it that the user can fix (a
+    /// warning, not a failure): `other_client` when the sync journal is held
+    /// or the desktop client runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<Warning>,
     /// Files changed here since the last good run.
     pub pending: u32,
     /// The server said something changed (notify_push or a poll): the whole

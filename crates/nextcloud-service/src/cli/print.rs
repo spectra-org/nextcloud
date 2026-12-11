@@ -52,6 +52,9 @@ fn folder(f: &FolderState) -> String {
         }
         s += &format!("\n    spectra-nextcloud log {} shows the last run", f.name);
     }
+    if let Some(w) = &f.warning {
+        s += &format!("\n    warning: {} [{}]", w.reason, w.kind);
+    }
     for file in &f.skipped {
         s += &format!(
             "\n    skipped here: {file} (spectra-nextcloud unskip {} '{file}')",

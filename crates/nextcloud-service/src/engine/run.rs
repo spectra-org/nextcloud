@@ -60,8 +60,7 @@ const NOTHING_SKIPPED: &str = "\\spectra-nothing-skipped/";
 
 /// The list nextcloudcmd gets: the skipped folders, and the files skipped
 /// here as `<path>/` (its selective sync matches a path and what is under
-/// it; nextcloudcmd 35 applies no `--exclude` pattern to a file new on the
-/// server, checked in vm-sync). Never empty, as it keeps the journal's old
+/// it, an exact path with no pattern syntax to escape). Never empty, as it keeps the journal's old
 /// list when it gets none or an empty one (its `selectiveSyncFixup`), and
 /// an un-skipped folder would never come back.
 fn unsynced_list(cfg: &super::pair::PairCfg) -> Vec<String> {
@@ -76,6 +75,18 @@ fn unsynced_list(cfg: &super::pair::PairCfg) -> Vec<String> {
     } else {
         l
     }
+}
+
+/// `[sync] exclude` as nextcloudcmd matches it: a name or glob anywhere
+/// (`*.tmp`); one with a `/` is a path from the pair's root, written without
+/// the leading `/` (its full patterns match the path relative to the root).
+pub(super) fn exclude_list(patterns: &[String]) -> Vec<String> {
+    patterns
+        .iter()
+        .map(|p| p.trim())
+        .map(|p| p.strip_prefix('/').unwrap_or(p).to_string())
+        .filter(|p| !p.is_empty() && p != "/")
+        .collect()
 }
 
 fn unix_now() -> u64 {
@@ -132,7 +143,7 @@ impl Actor {
                 user: creds.user.clone(),
                 password: creds.password.clone(),
                 unsynced: write_list(&confdir.join("unsynced.lst"), &unsynced_list(&p.cfg))?,
-                exclude: write_list(&dir.join("exclude.lst"), &sync.exclude)?,
+                exclude: write_list(&dir.join("exclude.lst"), &exclude_list(&sync.exclude))?,
                 confdir: confdir.clone(),
                 hidden: sync.hidden,
             })
@@ -163,13 +174,23 @@ impl Actor {
         p.during.clear();
         p.run_started = SystemTime::now();
         p.progress = Some(Default::default());
+        // The desktop client (by its process name) may hold this folder's
+        // journal: say so while the run waits on it.
+        p.warning = fail::desktop_client_running().then(fail::other_client_warning);
         let id = id.to_string();
         p.running = Some(spectra_rt::spawn(async move {
             let counts = Arc::new(Mutex::new((Counts::default(), Instant::now())));
             let c = counts.clone();
             let ptx = tx.clone();
             let pid = id.clone();
+            let held = std::sync::atomic::AtomicBool::new(false);
             let line = Box::new(move |l: &str| {
+                if fail::journal_held(l) && !held.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    let _ = ptx.send(Msg::Held {
+                        id: pid.clone(),
+                        generation,
+                    });
+                }
                 let mut g = c.lock().unwrap();
                 if g.0.take(l) && g.1.elapsed() >= PROGRESS_EVERY {
                     g.1 = Instant::now();
@@ -211,6 +232,7 @@ impl Actor {
         }
         p.running = None;
         p.progress = None;
+        p.warning = None;
         self.quiet_until = now + QUIET;
         p.files.errors = failed.into_iter().collect();
         match &result {
@@ -354,6 +376,18 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn excludes_are_rooted_at_the_pair() {
+        let l = exclude_list(&[
+            "*.tmp".into(),
+            "/Build/".into(),
+            "cache/*.bin".into(),
+            " ".into(),
+            "/".into(),
+        ]);
+        assert_eq!(l, ["*.tmp", "Build/", "cache/*.bin"]);
+    }
 
     #[test]
     fn shared_paths_land_in_their_pair() {

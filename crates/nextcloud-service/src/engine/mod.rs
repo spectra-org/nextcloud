@@ -76,6 +76,11 @@ pub enum Msg {
         generation: u64,
         done: u32,
     },
+    /// The run's log says the sync journal is held.
+    Held {
+        id: String,
+        generation: u64,
+    },
     Finished {
         id: String,
         generation: u64,
@@ -243,6 +248,14 @@ impl Actor {
                     && let Some(pr) = &mut p.progress
                 {
                     pr.files_done = done;
+                }
+            }
+            Msg::Held { id, generation } => {
+                if let Some(p) = self.pairs.get_mut(&id)
+                    && p.generation == generation
+                    && p.running.is_some()
+                {
+                    p.warning = Some(log::fail::other_client_warning());
                 }
             }
             Msg::Finished {

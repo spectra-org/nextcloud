@@ -192,6 +192,24 @@ fn shorten(s: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
+/// A log line that says the sync journal is held by another program:
+/// nextcloudcmd 35 logs it only after its busy wait (about 100 s, seen in
+/// vm-sync), so one line is a stall well past 10 s.
+pub fn journal_held(line: &str) -> bool {
+    let l = line.to_lowercase();
+    HELD.iter().any(|w| l.contains(w))
+}
+
+/// The warning a running sync shows while the journal is held or the
+/// desktop client runs: not a failure, the run may still go through.
+pub fn other_client_warning() -> spectra_nextcloud_core::model::Warning {
+    spectra_nextcloud_core::model::Warning {
+        kind: "other_client".into(),
+        reason: "Another sync client is using this folder. Quit the Nextcloud desktop client"
+            .into(),
+    }
+}
+
 /// The Nextcloud desktop client runs in this session (its process name;
 /// nothing else of it is read, and it is never stopped from here).
 pub fn desktop_client_running() -> bool {

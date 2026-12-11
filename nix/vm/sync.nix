@@ -51,6 +51,7 @@ in
                 [sync]
                 poll_secs = 30
                 debounce_secs = 1
+                exclude = ["*.tmp", "Build/", "/cache/*.bin"]
                 [[sync.folders]]
                 local = "~/Documents"
                 remote = "/Documents"
@@ -76,6 +77,34 @@ in
                     user("printf 'from here' > ~/Documents/local.txt")
                     server_until("/Documents/local.txt", "from here")
                     until("idle after the upload", idle)
+
+                with subtest("[sync] exclude keeps names, folders and rooted paths out, both ways"):
+                    # *.tmp anywhere, any folder named Build, cache/*.bin at the root.
+                    dav("MKCOL", "/Documents/Build")
+                    dav("PUT", "/Documents/Build/out.o", "server build")
+                    dav("PUT", "/Documents/srv.tmp", "server tmp")
+                    dav("MKCOL", "/Documents/cache")
+                    dav("PUT", "/Documents/cache/a.bin", "server bin")
+                    dav("PUT", "/Documents/cache/keep.txt", "server keep")
+                    dav("PUT", "/Documents/srv-ok.txt", "server ok")
+                    user("mkdir -p ~/Documents/sub/Build ~/Documents/cache && printf x > ~/Documents/loc.tmp "
+                         "&& printf x > ~/Documents/sub/Build/obj && printf keep > ~/Documents/sub/keep.txt && printf x > ~/Documents/cache/b.bin "
+                         "&& printf 'local ok' > ~/Documents/loc-ok.txt")
+                    file_until(f"{HOME}/Documents/srv-ok.txt", "server ok")
+                    file_until(f"{HOME}/Documents/cache/keep.txt", "server keep")
+                    server_until("/Documents/loc-ok.txt", "local ok")
+                    s = until("idle with the excludes", idle)
+                    print(json.dumps(folder("Documents", s), indent=1))
+                    print("args:", user("cat ~/.local/state/spectra/nextcloud/exclude.lst"))
+                    for p in ("srv.tmp", "Build/out.o", "cache/a.bin"):
+                        user(f"test ! -e ~/Documents/{p}")
+                    docs = server_files("/Documents")
+                    print("server /Documents:", docs)
+                    assert "loc.tmp" not in docs, docs
+                    assert "Build" not in server_files("/Documents/sub"), server_files("/Documents/sub")
+                    assert server_files("/Documents/cache") == ["a.bin", "keep.txt"], server_files("/Documents/cache")
+                    f = folder("Documents", s)
+                    assert not f.get("errors") and f["state"] == "idle", f
 
                 with subtest("a server change arrives by notify_push"):
                     s = status()
@@ -269,10 +298,8 @@ in
                     notes = notifications()[notes_before:]
                     print(notes)
                     assert len(notes) == 1 and "Skipping bad.bin" in notes[0], notes
-                    # Broken a third time: skipped, the run never asks for it. By
-                    # selective sync: nextcloudcmd 35 applies no --exclude or
-                    # --exclude-anchored pattern to a file new on the server
-                    # (tried here: it fetched the file with each).
+                    # Broken a third time: skipped (by selective sync), the run
+                    # never asks for it.
                     before = folder("Documents")["last_sync"]
                     s = broken_run("a run with it skipped", lambda s: folder("Documents", s).get("failures", 0) >= 1 or (folder("Documents", s)["state"] == "idle" and folder("Documents", s).get("last_sync", 0) > before))
                     f = folder("Documents", s)
@@ -302,7 +329,12 @@ in
                     user("systemd-run --user --unit=holder sh -c " + shlex.quote(f"(echo 'BEGIN EXCLUSIVE;'; sleep 120) | {SQLITE} {db}"))
                     time.sleep(2)
                     user(f"{NC} sync ~/Documents")
+                    s = until("a warning while it waits", lambda s: (folder("Documents", s).get("warning") or {}).get("kind") == "other_client" or folder("Documents", s).get("last_sync", 0) > before, timeout=240)
+                    w = folder("Documents", s).get("warning")
+                    print("while waiting:", folder("Documents", s)["state"], w)
+                    assert w and "Quit the Nextcloud desktop client" in w["reason"], folder("Documents", s)
                     s = until("the run ended", lambda s: folder("Documents", s)["state"] == "error" or folder("Documents", s).get("last_sync", 0) > before, timeout=240)
+                    assert not folder("Documents", s).get("warning"), folder("Documents", s)
                     f = folder("Documents", s)
                     locked = [l for l in run_log("home_alice_Documents").splitlines() if re.search(r"(?i)lock|busy|journal|database|sql", l)]
                     print(json.dumps(f, indent=1))

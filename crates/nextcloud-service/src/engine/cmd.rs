@@ -1,7 +1,7 @@
 //! The sync engine port: one nextcloudcmd run per folder pair. The real
 //! one ([`Nextcloudcmd`]) runs
 //! `nextcloudcmd --non-interactive --confdir <dir> [--unsyncedfolders f]
-//! [--exclude f] [-h] --path <remote> <local> <server>` with the login in
+//! [--exclude-anchored f] [-h] --path <remote> <local> <server>` with the login in
 //! `NC_USER`/`NC_PASSWORD` (never in argv) and its log on stderr; tests
 //! point it at a fake script.
 
@@ -24,6 +24,9 @@ pub struct Job {
     pub password: String,
     pub confdir: PathBuf,
     pub unsynced: Option<PathBuf>,
+    /// `[sync] exclude`, given as `--exclude-anchored`: plain `--exclude`
+    /// keys a list to its own file's folder, outside the pair, so nextcloudcmd
+    /// never applies it (checked in vm-sync).
     pub exclude: Option<PathBuf>,
     pub hidden: bool,
 }
@@ -51,7 +54,7 @@ impl Job {
             a.extend(["--unsyncedfolders".into(), f.display().to_string()]);
         }
         if let Some(f) = &self.exclude {
-            a.extend(["--exclude".into(), f.display().to_string()]);
+            a.extend(["--exclude-anchored".into(), f.display().to_string()]);
         }
         if self.hidden {
             a.push("-h".into());

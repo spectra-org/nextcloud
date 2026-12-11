@@ -19,7 +19,7 @@ let
   d.Sync = t.submodule { options = {
     debounce_secs = o.opt { type = (t.ints.between 0 600); description = "Local changes settle this long before a run."; rust = 3; };
     enable = o.opt { type = t.bool; description = "Sync the folders (off: only the account and the calls Files uses)."; rust = true; };
-    exclude = o.opt { type = (t.listOf t.str); description = "Names never synced, as in Nextcloud's exclude list (`*.tmp`)."; rust = [ ]; };
+    exclude = o.opt { type = (t.listOf t.str); description = "Never synced, either way (Nextcloud's exclude syntax): a name or glob\nanywhere (`*.tmp`, `.~lock.*`); with a `/`, a path from the folder's\nroot (`Build/`, `cache/*.bin`); a trailing `/` matches folders only."; rust = [ ]; };
     folders = o.opt { type = (t.listOf d.Folder); rust = [ ]; };
     hidden = o.opt { type = t.bool; description = "Sync hidden files (dotfiles; nextcloudcmd `-h`)."; rust = false; };
     poll_secs = o.opt { type = (t.ints.between 30 86400); description = "A run per folder this often even without changes (server changes when\nthe server has no notify_push)."; rust = 300; };

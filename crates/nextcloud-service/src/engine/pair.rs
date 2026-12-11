@@ -73,6 +73,8 @@ pub struct Pair {
     pub failures: u32,
     pub progress: Option<Progress>,
     pub remote_changed: bool,
+    /// While a run goes: the journal is held, the desktop client runs.
+    pub warning: Option<spectra_nextcloud_core::model::Warning>,
 }
 
 impl Pair {
@@ -96,6 +98,7 @@ impl Pair {
             broken: None,
             failures: 0,
             progress: None,
+            warning: None,
             remote_changed: false,
         }
     }
@@ -155,6 +158,7 @@ impl Pair {
             skipped: self.cfg.skipped.clone(),
             failures: self.failures,
             progress: self.progress.clone(),
+            warning: self.warning.clone().filter(|_| self.running.is_some()),
             pending: self.files.pending.len() as u32,
             remote_changed: self.remote_changed,
             conflicts: self.files.conflicts.iter().cloned().collect(),

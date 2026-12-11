@@ -15,7 +15,8 @@ use crate::http::system_transport;
 use crate::tests::fake::{Fake, PASSWORD, USER};
 
 /// A nextcloudcmd that logs its arguments and whether it got the password,
-/// then does what files in its dir say: `log` (more log lines), `fail`
+/// then does what files in its dir say: `hold` (its lines, then 2 s),
+/// `log` (more log lines), `fail`
 /// (exit 1), `slow` (2 s),
 /// `conflict` (makes a conflict copy), else syncs one file and exits 0.
 fn fake_cmd(dir: &Path) -> PathBuf {
@@ -25,6 +26,7 @@ fn fake_cmd(dir: &Path) -> PathBuf {
 for a; do local_dir="$server"; server="$a"; done
 echo "$*" >> "{d}/args"
 [ "$NC_PASSWORD" = "{PASSWORD}" ] && [ "$NC_USER" = "{USER}" ] && echo yes >> "{d}/env"
+[ -e "{d}/hold" ] && cat "{d}/hold" >&2 && sleep 2
 [ -e "{d}/slow" ] && sleep 2
 echo '[ info nextcloud.sync.propagator ]: Completed propagation of "a.md" by OCC::PropagateUploadFileNG(0x1) with status OCC::SyncFileItem::Success result: ""' >&2
 if [ -e "{d}/conflict" ]; then
@@ -149,7 +151,7 @@ async fn a_run_at_start_with_the_password_in_the_environment() {
     let args = std::fs::read_to_string(r.bin("args")).unwrap();
     assert!(!args.contains(PASSWORD), "{args}");
     assert!(args.starts_with("--non-interactive --confdir "), "{args}");
-    assert!(args.contains("--exclude ") && args.contains("--path /Documents "));
+    assert!(args.contains("--exclude-anchored ") && args.contains("--path /Documents "));
     assert!(args.trim_end().ends_with(&r.fake.base));
     assert_eq!(std::fs::read_to_string(r.bin("env")).unwrap(), "yes\n");
     assert!(r.root().is_dir(), "the local folder is made");
@@ -431,4 +433,30 @@ async fn a_file_the_server_cant_deliver_is_skipped_after_two_runs() {
         "{args}"
     );
     assert!(ex.lines().any(|l| l == "games/Star System/a.vx2/"), "{ex}");
+}
+
+// A held journal (the VM's real line) shows as a warning while the run
+// goes, not as a failure; it goes when the run ends.
+#[spectra_rt::test]
+async fn a_held_journal_warns_while_syncing() {
+    let r = rig(false);
+    r.folder_where(|f| f.last_sync.is_some()).await;
+    std::fs::write(
+        r.bin("hold"),
+        "12-11 07:21:40:300 [ warning nextcloud.sync.database.sql ]:\tSqlite exec statement error: 5 \"database is locked\" in \"DELETE FROM selectivesync WHERE type == ?1\"\n",
+    )
+    .unwrap();
+    r.h.send(Msg::SyncNow(None));
+    let f = r
+        .folder_where(|f| f.state == PairState::Syncing && f.warning.is_some())
+        .await;
+    let w = f.warning.unwrap();
+    assert_eq!(w.kind, "other_client");
+    assert!(
+        w.reason.contains("Quit the Nextcloud desktop client"),
+        "{w:?}"
+    );
+    assert_eq!(f.error, None);
+    let f = r.folder_where(|f| f.state == PairState::Idle).await;
+    assert_eq!((f.warning, f.error), (None, None));
 }

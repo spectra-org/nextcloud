@@ -19,7 +19,7 @@ For contributors and for setups beyond the README: where the code is, the CLI, a
 ## Files
 
 - `<state>/spectra/nextcloud/state.json`: folders added here, pauses set here.
-- `<state>/spectra/nextcloud/runs/<pair>/`: nextcloudcmd's confdir per pair (and `unsynced.lst`); `exclude.lst`; `logs/<pair>.log`: the last run's log tail.
+- `<state>/spectra/nextcloud/runs/<pair>/`: nextcloudcmd's confdir per pair (and `unsynced.lst`); `exclude.lst` (`[sync] exclude`, given as `--exclude-anchored`: a plain `--exclude` list is keyed to its own folder, outside the pair, and never applies); `logs/<pair>.log`: the last run's log tail.
 - `<state>/spectra/accounts.json`: the shared account (the kit's shared file); `<state>/spectra/nextcloud/accounts.json`: a sign-in kept to this app.
 - `$XDG_CACHE_HOME/spectra/nextcloud/versions/`: copies of versions opened.
 

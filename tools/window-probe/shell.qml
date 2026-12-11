@@ -134,7 +134,7 @@ ShellRoot {
     ]
     // The owner's laptop after the switch from the desktop client: one file
     // the server can't deliver (and conflicts), the client still running,
-    // a refused sign-in, an unknown failure.
+    // a refused sign-in, a run held up by the desktop client (a warning).
     readonly property var failed: [
         {
             id: "/home/alice/Documents",
@@ -179,10 +179,11 @@ ShellRoot {
             local: "~/Videos",
             remote: "/Videos",
             source: "config",
-            state: "error",
-            error: "failed",
-            reason: "Unexpected reply from the sync engine",
-            failures: 1
+            state: "syncing",
+            warning: {
+                kind: "other_client",
+                reason: "Another sync client is using this folder. Quit the Nextcloud desktop client"
+            }
         }
     ]
     readonly property var docsLog: ["12-11 08:02:10:101 [ info nextcloud.sync.engine ]:\t#### Discovery end ####", "12-11 08:02:11:512 [ warning nextcloud.sync.networkjob ]:\tServer replied \"503 Service Unavailable\" to \"GET https://cloud.example.org/remote.php/dav/files/alice/Documents/games/…/Pertam-12345d60133.vx2\"", "12-11 08:02:11:530 [ warning nextcloud.sync.propagator ]:\tCould not complete propagation of \"games/…/Pertam-12345d60133.vx2\" with status OCC::SyncFileItem::FatalError and error: \"Could not open file: … file doesn't seem to exist\""]

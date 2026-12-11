@@ -194,3 +194,24 @@ fn a_held_journal_in_nextcloudcmds_words() {
         "other_client"
     );
 }
+
+// While a run goes: the VM's real lines are a held journal (a warning);
+// the run's other lines are not.
+#[test]
+fn a_held_journal_is_seen_while_the_run_goes() {
+    assert!(journal_held(
+        "12-11 07:21:40:300 [ warning nextcloud.sync.database.sql ]:\tSqlite exec statement error: 5 \"database is locked\" in \"DELETE FROM selectivesync WHERE type == ?1\""
+    ));
+    assert!(!journal_held(
+        "12-11 07:19:57:933 [ info nextcloud.sync.database ]:\tsqlite3 locking_mode= \"exclusive\""
+    ));
+    assert!(!journal_held(
+        "12-11 07:21:55:643 [ info nextcloud.sync.engine ]:\tSync with existing sync journal"
+    ));
+    let w = other_client_warning();
+    assert_eq!(w.kind, "other_client");
+    assert_eq!(
+        w.reason,
+        "Another sync client is using this folder. Quit the Nextcloud desktop client"
+    );
+}
