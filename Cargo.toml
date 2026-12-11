@@ -20,18 +20,3 @@ debug = false
 # crate above it. One setting for both keeps one build (109).
 [profile.dev.package.spectra-macros]
 debug = false
-
-# Unreleased (174): the kit's shared accounts and Login Flow v2 are not tagged
-# yet; the dependencies name the tag they will take, this points them at the
-# local kit checkout's branch `try` (the integration of its unreleased
-# branches). Remove it once the kit is tagged (tools/release bump kit <tag>).
-# Nix builds take the flake's kit input instead (its [patch] in
-# .cargo/config.toml wins over this one; nix/workspace.nix).
-[patch."https://github.com/spectra-org/kit"]
-spectra-accounts = { git = "file:///home/jesse/Projects/Private/spectra-org/kit", branch = "try" }
-spectra-build = { git = "file:///home/jesse/Projects/Private/spectra-org/kit", branch = "try" }
-spectra-macros = { git = "file:///home/jesse/Projects/Private/spectra-org/kit", branch = "try" }
-spectra-qsapp = { git = "file:///home/jesse/Projects/Private/spectra-org/kit", branch = "try" }
-spectra-rt = { git = "file:///home/jesse/Projects/Private/spectra-org/kit", branch = "try" }
-spectra-secret = { git = "file:///home/jesse/Projects/Private/spectra-org/kit", branch = "try" }
-spectra-servicekit = { git = "file:///home/jesse/Projects/Private/spectra-org/kit", branch = "try" }

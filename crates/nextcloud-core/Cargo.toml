@@ -11,8 +11,8 @@ anyhow = "1.0.104"
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-spectra-accounts = { git = "https://github.com/spectra-org/kit", tag = "v0.3.0", default-features = false }
-spectra-servicekit = { git = "https://github.com/spectra-org/kit", tag = "v0.3.0", default-features = false }
+spectra-accounts = { git = "https://github.com/spectra-org/kit", rev = "a347029c0818996a74c281dfdd1eeda58e329407", default-features = false }
+spectra-servicekit = { git = "https://github.com/spectra-org/kit", rev = "a347029c0818996a74c281dfdd1eeda58e329407", default-features = false }
 toml = "1.1.8"
 
 [dev-dependencies]

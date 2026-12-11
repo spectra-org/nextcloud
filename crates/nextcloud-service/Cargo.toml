@@ -27,12 +27,12 @@ quick-xml = "0.38"
 rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-spectra-accounts = { git = "https://github.com/spectra-org/kit", tag = "v0.3.0" }
+spectra-accounts = { git = "https://github.com/spectra-org/kit", rev = "a347029c0818996a74c281dfdd1eeda58e329407" }
 spectra-nextcloud-core = { path = "../nextcloud-core" }
-spectra-qsapp = { git = "https://github.com/spectra-org/kit", tag = "v0.3.0" }
-spectra-rt = { git = "https://github.com/spectra-org/kit", tag = "v0.3.0" }
-spectra-secret = { git = "https://github.com/spectra-org/kit", tag = "v0.3.0" }
-spectra-servicekit = { git = "https://github.com/spectra-org/kit", tag = "v0.3.0" }
+spectra-qsapp = { git = "https://github.com/spectra-org/kit", rev = "a347029c0818996a74c281dfdd1eeda58e329407" }
+spectra-rt = { git = "https://github.com/spectra-org/kit", rev = "a347029c0818996a74c281dfdd1eeda58e329407" }
+spectra-secret = { git = "https://github.com/spectra-org/kit", rev = "a347029c0818996a74c281dfdd1eeda58e329407" }
+spectra-servicekit = { git = "https://github.com/spectra-org/kit", rev = "a347029c0818996a74c281dfdd1eeda58e329407" }
 ureq = "3"
 webpki-roots = "1"
 zbus = { version = "6.1.0", default-features = false, features = [
