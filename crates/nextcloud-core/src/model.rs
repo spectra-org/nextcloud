@@ -73,10 +73,29 @@ pub struct FolderState {
     /// The end of the last run that went well (Unix seconds).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_sync: Option<u64>,
-    /// With `error`: a kind (`offline`, `failed`, `no_space`, `no_client`,
-    /// `local_missing`).
+    /// With `error`: a kind (`offline`, `signin`, `no_space`, `disk_full`,
+    /// `other_client`, `server_file_broken`, `local_access`, `local_missing`,
+    /// `server`, `tls`, `no_client`, `failed`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// With `error`: why, in plain words (for `failed` the last error line
+    /// of the run's log).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// With `server_file_broken`: the file, relative to the pair.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// With `server_file_broken`: how the server's admin repairs it
+    /// (`occ files:scan …`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    /// Files skipped here (the server could not deliver them), relative to
+    /// the pair; `unskip_file` brings one back.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<String>,
+    /// Failed runs in a row (0 after a good one).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub failures: u32,
     /// While a run goes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<Progress>,
@@ -91,6 +110,10 @@ pub struct FolderState {
     /// Files the last run's log named in an error, relative to the pair.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<String>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// The shared Nextcloud account as the window and the bar show it: the

@@ -5,7 +5,10 @@
 //! Read: `Completed propagation of "<path>" … with status <Status>` and
 //! `Could not complete propagation of "<path>" … with status <Status>` (a file
 //! done; an `…Error` status or `FileNameInvalid`/`FileNameClash` names a
-//! file in error), and a few words that tell why a run failed.
+//! file in error); `fail` reads why a run failed.
+
+pub mod broken;
+pub mod fail;
 
 /// The path and whether it failed, from a "Completed propagation" line (a
 /// file done) or a "Could not complete propagation" one (its error; a
@@ -37,20 +40,6 @@ pub fn completed(line: &str) -> Option<(String, bool)> {
         || status.contains("FileNameInvalid")
         || status.contains("FileNameClash");
     Some((path, failed))
-}
-
-/// Why a failed run failed, from its log: `no_space`, else `failed`.
-pub fn why(tail: &[String]) -> &'static str {
-    let any = |w: &str| tail.iter().any(|l| l.contains(w));
-    if any("Insufficient Storage")
-        || any("No space left")
-        || any("insufficient storage")
-        || any("quota")
-    {
-        "no_space"
-    } else {
-        "failed"
-    }
 }
 
 /// A run's counts as its log goes.
@@ -95,8 +84,6 @@ mod tests {
             (c.done, c.failed.as_slice()),
             (2, &["scan:aux.pdf".to_string()][..])
         );
-        assert_eq!(why(&["HTTP 507 Insufficient Storage".into()]), "no_space");
-        assert_eq!(why(&["something".into()]), "failed");
     }
 
     // nextcloudcmd 35.0.4's own lines (the VM check): a failed item is

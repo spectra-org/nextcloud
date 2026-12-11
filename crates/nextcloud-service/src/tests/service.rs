@@ -45,7 +45,7 @@ fn script(dir: &Path) -> PathBuf {
     std::fs::write(
         &p,
         format!(
-            "#!/bin/sh\necho \"$*\" >> \"{}\"\n[ -n \"$NC_PASSWORD\" ] || exit 1\nexit 0\n",
+            "#!/bin/sh\necho \"$*\" >> \"{}\"\necho '#### Discovery end' >&2\n[ -n \"$NC_PASSWORD\" ] || exit 1\nexit 0\n",
             log.display()
         ),
     )
@@ -144,7 +144,8 @@ async fn ask(l: &mut Link, m: ClientMsg) -> ServerMsg {
             | ServerMsg::Versions { seq, .. }
             | ServerMsg::Activity { seq, .. }
             | ServerMsg::Subfolders { seq, .. }
-            | ServerMsg::File { seq, .. } => *seq,
+            | ServerMsg::File { seq, .. }
+            | ServerMsg::Log { seq, .. } => *seq,
             _ => return None,
         };
         (s == seq).then_some(r)
@@ -402,4 +403,60 @@ async fn folders_added_paused_and_conflicts_kept() {
     };
     ok(ask(&mut l, m).await);
     assert!(d.join("budget (alice, 2026-12-10).ods").exists());
+}
+
+// "Show log" and `spectra-nextcloud log`: the last run's lines, only for
+// a folder pair.
+#[spectra_rt::test]
+async fn a_folders_last_run_log() {
+    let r = start();
+    let mut l = signed_in(&r).await;
+    let folder = r.docs().display().to_string();
+    let m = ClientMsg::Log {
+        seq: 2,
+        folder: folder.clone(),
+    };
+    match ask(&mut l, m).await {
+        ServerMsg::Log {
+            folder: f, lines, ..
+        } => {
+            assert_eq!(f, folder);
+            assert_eq!(lines, ["#### Discovery end"]);
+        }
+        other => panic!("{other:?}"),
+    }
+    let m = ClientMsg::Log {
+        seq: 3,
+        folder: "/elsewhere".into(),
+    };
+    assert!(matches!(ask(&mut l, m).await, ServerMsg::Done { error, .. } if error == "no_folder"));
+}
+
+// "Skip this file" and "Un-skip": kept in the app's state, shown on the
+// folder; never a path outside the pair.
+#[spectra_rt::test]
+async fn a_file_skipped_here_and_back() {
+    let r = start();
+    let mut l = signed_in(&r).await;
+    let folder = r.docs().display().to_string();
+    let m = ClientMsg::SkipFile {
+        seq: 2,
+        folder: folder.clone(),
+        path: "games/a.vx2".into(),
+    };
+    ok(ask(&mut l, m).await);
+    state_where(&mut l, |s| s.folders[0].skipped == ["games/a.vx2"]).await;
+    let bad = ClientMsg::SkipFile {
+        seq: 3,
+        folder: folder.clone(),
+        path: "../x".into(),
+    };
+    assert!(matches!(ask(&mut l, bad).await, ServerMsg::Done { error, .. } if error == "bad_path"));
+    let m = ClientMsg::UnskipFile {
+        seq: 4,
+        folder,
+        path: "games/a.vx2".into(),
+    };
+    ok(ask(&mut l, m).await);
+    state_where(&mut l, |s| s.folders[0].skipped.is_empty()).await;
 }

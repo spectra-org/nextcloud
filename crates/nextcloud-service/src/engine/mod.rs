@@ -12,6 +12,7 @@ pub mod files;
 pub mod log;
 pub mod pair;
 mod run;
+pub use run::log_path;
 pub mod scan;
 pub mod watch;
 
@@ -93,6 +94,9 @@ pub enum Msg {
     Shared(Vec<String>),
 }
 
+/// Skips a file of a pair (pair id, file relative to it).
+pub type SkipFile = Box<dyn Fn(&str, &str) + Send + Sync>;
+
 pub struct Ctx {
     pub engine: Arc<dyn Engine>,
     pub http: Transport,
@@ -100,6 +104,9 @@ pub struct Ctx {
     pub dir: PathBuf,
     /// The server refused the app password.
     pub refused: Box<dyn Fn() + Send + Sync>,
+    /// Skip this file of this pair from now on (pair id, file relative to
+    /// it): the server could not deliver it twice in a row.
+    pub skip: SkipFile,
 }
 
 #[derive(Clone)]
@@ -223,7 +230,6 @@ impl Actor {
                 for p in self.pairs.values_mut() {
                     if id.as_ref().is_none_or(|i| *i == p.cfg.id) {
                         p.due = Some(now);
-                        p.failures = 0;
                     }
                 }
             }
@@ -279,7 +285,9 @@ impl Actor {
                         p.stop();
                     }
                     // A new skip list takes effect on a run.
-                    if !cfg.paused && (p.cfg.paused || cfg.skip != p.cfg.skip) {
+                    if !cfg.paused
+                        && (p.cfg.paused || cfg.skip != p.cfg.skip || cfg.skipped != p.cfg.skipped)
+                    {
                         p.due = Some(now);
                     }
                     p.cfg = cfg.clone();

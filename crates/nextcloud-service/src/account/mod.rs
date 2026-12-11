@@ -42,6 +42,11 @@ pub const APP: &str = "nextcloud";
 /// the notification server).
 pub trait Notifier: Send + Sync {
     fn signin(&self) -> BoxFuture<'static, ()>;
+    /// Once per file: the server could not deliver `name`, it is skipped now.
+    fn skipped(&self, name: String) -> BoxFuture<'static, ()> {
+        let _ = name;
+        Box::pin(async {})
+    }
 }
 
 pub struct Ctx {

@@ -11,7 +11,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use spectra_rt::time::Instant;
 
 use super::cmd::{Job, Outcome};
-use super::log::{Counts, why};
+use super::log::Counts;
+use super::log::fail::{self, Failure};
 use super::{Actor, Msg, scan};
 use crate::nc::{CallError, Nc, ocs};
 
@@ -22,8 +23,22 @@ const QUIET: Duration = Duration::from_secs(5);
 /// The first retry after a failed run; doubled each time, up to `poll`.
 const RETRY: Duration = Duration::from_secs(30);
 
+/// Where a pair's last run log is kept (`<state>/logs/<slug>.log`).
+pub fn log_path(dir: &Path, id: &str) -> PathBuf {
+    dir.join("logs").join(format!("{}.log", slug(id)))
+}
+
+fn write_log(dir: &Path, id: &str, lines: &[String]) {
+    let path = log_path(dir, id);
+    if let Some(p) = path.parent() {
+        let _ = std::fs::create_dir_all(p);
+    }
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    let _ = std::fs::write(path, text);
+}
+
 /// A file name from a pair id.
-fn slug(id: &str) -> String {
+pub(super) fn slug(id: &str) -> String {
     let s: String = id
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
@@ -53,6 +68,23 @@ fn unsynced_list(cfg: &super::pair::PairCfg) -> Vec<String> {
     } else {
         l
     }
+}
+
+/// The exclude list: `[sync] exclude`, then the files skipped here,
+/// anchored to the pair (`/` first) with the pattern characters escaped.
+fn exclude_list(sync: &super::SyncCfg, cfg: &super::pair::PairCfg) -> Vec<String> {
+    let escape = |s: &str| {
+        s.chars().fold(String::new(), |mut o, c| {
+            if matches!(c, '*' | '?' | '[' | ']' | '\\') {
+                o.push('\\');
+            }
+            o.push(c);
+            o
+        })
+    };
+    let mut l = sync.exclude.clone();
+    l.extend(cfg.skipped.iter().map(|f| format!("/{}", escape(f))));
+    l
 }
 
 fn unix_now() -> u64 {
@@ -109,7 +141,7 @@ impl Actor {
                 user: creds.user.clone(),
                 password: creds.password.clone(),
                 unsynced: write_list(&confdir.join("unsynced.lst"), &unsynced_list(&p.cfg))?,
-                exclude: write_list(&dir.join("exclude.lst"), &sync.exclude)?,
+                exclude: write_list(&confdir.join("exclude.lst"), &exclude_list(&sync, &p.cfg))?,
                 confdir: confdir.clone(),
                 hidden: sync.hidden,
             })
@@ -118,7 +150,18 @@ impl Actor {
             Ok(j) => j,
             Err(e) => {
                 eprintln!("nextcloud: {}: {e}", p.cfg.id);
-                p.error = Some("local_missing".into());
+                let kind = if e.kind() == std::io::ErrorKind::PermissionDenied {
+                    "local_access"
+                } else {
+                    "local_missing"
+                };
+                p.fail(Failure::new(kind, fail::reason_of(kind, &p.cfg.local)));
+                p.failures += 1;
+                write_log(
+                    &dir,
+                    id,
+                    &[format!("spectra-nextcloud: {}: {e}", p.cfg.root.display())],
+                );
                 return;
             }
         };
@@ -166,7 +209,7 @@ impl Actor {
     ) {
         let now = Instant::now();
         let sync = self.setup.sync.clone();
-        let log_dir = self.ctx.dir.join("logs");
+        let user = self.setup.creds.as_ref().map(|c| c.user.clone());
         let nc = self.nc();
         let tx = self.tx.clone();
         let Some(p) = self.pairs.get_mut(id) else {
@@ -179,17 +222,30 @@ impl Actor {
         p.progress = None;
         self.quiet_until = now + QUIET;
         p.files.errors = failed.into_iter().collect();
-        if let Ok(o) = &result {
-            let _ = std::fs::create_dir_all(&log_dir);
-            let _ = std::fs::write(
-                log_dir.join(format!("{}.log", slug(id))),
-                o.tail.join("\n") + "\n",
-            );
+        match &result {
+            Ok(o) => write_log(&self.ctx.dir, id, &o.tail),
+            Err(e) => write_log(
+                &self.ctx.dir,
+                id,
+                &[format!(
+                    "spectra-nextcloud: nextcloudcmd did not start: {e}"
+                )],
+            ),
         }
-        let good = matches!(&result, Ok(o) if o.code == Some(0));
+        // One file the server can't deliver aborts the run even when it
+        // exits 0 (the other downloads were cancelled).
+        let broken = match &result {
+            Ok(o) => super::log::broken::broken_file(&o.tail, &p.cfg.remote),
+            Err(_) => None,
+        };
+        let good = broken.is_none() && matches!(&result, Ok(o) if o.code == Some(0));
         if good {
+            p.broken = None;
+            p.hint = None;
             p.last_sync = Some(unix_now());
             p.error = None;
+            p.reason = None;
+            p.file = None;
             p.failures = 0;
             p.remote_changed = false;
             p.files.syncing.clear();
@@ -215,14 +271,38 @@ impl Actor {
             p.files.pending.append(&mut back);
             p.files.pending.append(&mut p.during);
             p.failures += 1;
-            p.error = Some(
-                match &result {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => "no_client",
-                    Ok(o) => why(&o.tail),
-                    Err(_) => "failed",
+            let (local, remote) = (p.cfg.local.clone(), p.cfg.remote.clone());
+            let f = match (&result, broken) {
+                (_, Some(file)) => super::log::broken::failure(file),
+                (Err(e), None) if e.kind() == std::io::ErrorKind::NotFound => {
+                    Failure::new("no_client", fail::reason_of("no_client", &local))
                 }
-                .into(),
-            );
+                (Ok(o), None) => {
+                    fail::classify(&o.tail, &local, &remote, fail::desktop_client_running())
+                }
+                (Err(e), None) => {
+                    Failure::new("failed", format!("nextcloudcmd did not start: {e}"))
+                }
+            };
+            p.hint = f
+                .file
+                .as_ref()
+                .zip(user.as_deref())
+                .map(|(file, user)| super::log::broken::repair_hint(user, &remote, file));
+            // The same file twice in a row: skipped here, so one broken
+            // file never blocks the folder for good (un-skip in the window).
+            p.broken = match (p.broken.take(), &f.file) {
+                (Some((last, n)), Some(file)) if last == *file => Some((last, n + 1)),
+                (_, Some(file)) => Some((file.clone(), 1)),
+                _ => None,
+            };
+            if let Some((file, n)) = &p.broken
+                && *n >= 2
+                && !p.cfg.skipped.contains(file)
+            {
+                (self.ctx.skip)(id, file);
+            }
+            p.fail(f);
             let back_off = RETRY.saturating_mul(1 << p.failures.min(8).saturating_sub(1));
             p.next_poll = now + back_off.min(sync.poll);
             if let Some(nc) = nc.clone() {
@@ -269,7 +349,10 @@ impl Actor {
             // A proxy before a stopped PHP, or maintenance: unreachable too.
             Err(CallError::Net(_) | CallError::Server(502..=504)) => {
                 if let Some(p) = self.pairs.get_mut(id) {
-                    p.error = Some("offline".into());
+                    p.fail(Failure::new(
+                        "offline",
+                        fail::reason_of("offline", &p.cfg.local),
+                    ));
                 }
             }
             _ => {}

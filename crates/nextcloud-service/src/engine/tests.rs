@@ -15,7 +15,8 @@ use crate::http::system_transport;
 use crate::tests::fake::{Fake, PASSWORD, USER};
 
 /// A nextcloudcmd that logs its arguments and whether it got the password,
-/// then does what files in its dir say: `fail` (exit 1), `slow` (2 s),
+/// then does what files in its dir say: `log` (more log lines), `fail`
+/// (exit 1), `slow` (2 s),
 /// `conflict` (makes a conflict copy), else syncs one file and exits 0.
 fn fake_cmd(dir: &Path) -> PathBuf {
     let d = dir.display();
@@ -30,6 +31,7 @@ if [ -e "{d}/conflict" ]; then
   echo mine > "$local_dir/budget (conflicted copy 2026-12-10 101512).ods"
   echo theirs > "$local_dir/budget.ods"
 fi
+[ -e "{d}/log" ] && cat "{d}/log" >&2
 [ -e "{d}/fail" ] && exit 1
 exit 0
 "#
@@ -45,6 +47,8 @@ struct Rig {
     fake: Fake,
     h: Handle,
     refused: Arc<AtomicU32>,
+    /// The files the engine asked to skip (pair id, file).
+    skips: Arc<std::sync::Mutex<Vec<(String, String)>>>,
 }
 
 fn pair(root: &Path, paused: bool) -> PairCfg {
@@ -54,6 +58,7 @@ fn pair(root: &Path, paused: bool) -> PairCfg {
         root: root.to_path_buf(),
         remote: "/Documents".into(),
         skip: vec![],
+        skipped: vec![],
         source: "config",
         paused,
     }
@@ -84,6 +89,8 @@ fn rig(paused: bool) -> Rig {
     let fake = Fake::start();
     let refused = Arc::new(AtomicU32::new(0));
     let r = refused.clone();
+    let skips = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let s = skips.clone();
     let ctx = Ctx {
         engine: Arc::new(Nextcloudcmd {
             program: fake_cmd(&t.path().join("bin")),
@@ -93,6 +100,7 @@ fn rig(paused: bool) -> Rig {
         refused: Box::new(move || {
             r.fetch_add(1, Ordering::SeqCst);
         }),
+        skip: Box::new(move |id, file| s.lock().unwrap().push((id.into(), file.into()))),
     };
     let root = t.path().join("Documents");
     let h = spawn(ctx, setup(t.path(), &fake, vec![pair(&root, paused)]));
@@ -101,6 +109,7 @@ fn rig(paused: bool) -> Rig {
         fake,
         h,
         refused,
+        skips,
     }
 }
 
@@ -212,6 +221,41 @@ async fn a_failed_run_keeps_the_changes_pending() {
         .await;
     assert_eq!(f.error.as_deref(), Some("failed"));
     assert_eq!(r.refused.load(Ordering::SeqCst), 0);
+}
+
+// The owner's case: the desktop client still holds the journal. The
+// folder says so in words, counts the failures, keeps the run's log; a
+// good run clears it all.
+#[spectra_rt::test]
+async fn a_failed_run_says_why_and_keeps_its_log() {
+    let r = rig(false);
+    r.folder_where(|f| f.last_sync.is_some()).await;
+    std::fs::write(
+        r.bin("log"),
+        "12-11 09:14:03:401 [ warning nextcloud.sync.database ]:\tSQL error: \"database is locked\"\n",
+    )
+    .unwrap();
+    std::fs::write(r.bin("fail"), "").unwrap();
+    for n in 1..=2 {
+        r.h.send(Msg::SyncNow(None));
+        let f = r.folder_where(|f| f.failures == n).await;
+        assert_eq!(f.error.as_deref(), Some("other_client"));
+        assert!(
+            f.reason
+                .unwrap()
+                .contains("Quit the Nextcloud desktop client")
+        );
+    }
+    let log = std::fs::read_to_string(super::log_path(
+        &r.t.path().join("state"),
+        &r.root().display().to_string(),
+    ))
+    .unwrap();
+    assert!(log.contains("database is locked"), "{log}");
+    std::fs::remove_file(r.bin("fail")).unwrap();
+    r.h.send(Msg::SyncNow(None));
+    let f = r.folder_where(|f| f.state == PairState::Idle).await;
+    assert_eq!((f.error, f.reason, f.failures), (None, None, 0));
 }
 
 #[spectra_rt::test]
@@ -340,4 +384,46 @@ async fn a_server_change_right_after_a_run_still_runs() {
     // And once: no loop.
     spectra_rt::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(r.runs(), 2);
+}
+
+// The owner's Documents: one file the server can't deliver aborts the run
+// though nextcloudcmd exits 0. The folder names it and the admin's repair;
+// the second time in a row the engine asks to skip it, once.
+#[spectra_rt::test]
+async fn a_file_the_server_cant_deliver_is_skipped_after_two_runs() {
+    let r = rig(false);
+    r.folder_where(|f| f.last_sync.is_some()).await;
+    std::fs::write(
+        r.bin("log"),
+        concat!(
+            "[ warning nextcloud.sync.networkjob ]:\tQNetworkReply::ServiceUnavailableError \"Server replied \\\"503 Service Unavailable\\\" to \\\"GET http://x/remote.php/dav/files/alice/Documents/games/Star%20System/a.vx2\\\"\"\n",
+            "[ warning nextcloud.sync.propagator ]:\tCould not complete propagation of \"games/Star System/a.vx2\" by OCC::PropagateDownloadFile(0x1) with status OCC::SyncFileItem::FatalError and error: \"Could not open file: Documents/games/Star System/a.vx2 (1), file doesn't seem to exist\"\n",
+        ),
+    )
+    .unwrap();
+    r.h.send(Msg::SyncNow(None));
+    let f = r.folder_where(|f| f.failures == 1).await;
+    assert_eq!(f.error.as_deref(), Some("server_file_broken"));
+    assert_eq!(f.file.as_deref(), Some("games/Star System/a.vx2"));
+    assert!(f.reason.unwrap().contains("a.vx2"));
+    assert!(f.hint.unwrap().starts_with("occ files:scan alice --path="));
+    assert!(r.skips.lock().unwrap().is_empty());
+    r.h.send(Msg::SyncNow(None));
+    r.folder_where(|f| f.failures == 2).await;
+    let id = r.root().display().to_string();
+    assert_eq!(
+        *r.skips.lock().unwrap(),
+        [(id.clone(), "games/Star System/a.vx2".to_string())]
+    );
+    // Skipped (the service writes it into the setup): the next run's
+    // exclude list has it, anchored and escaped.
+    let mut p = pair(&r.root(), false);
+    p.skipped = vec!["games/Star System/a.vx2".into()];
+    std::fs::remove_file(r.bin("log")).unwrap();
+    r.h.send(Msg::Setup(setup(r.t.path(), &r.fake, vec![p])));
+    let f = r.folder_where(|f| f.state == PairState::Idle).await;
+    assert_eq!(f.skipped, ["games/Star System/a.vx2"]);
+    let confdir = r.t.path().join("state/runs").join(super::run::slug(&id));
+    let ex = std::fs::read_to_string(confdir.join("exclude.lst")).unwrap();
+    assert!(ex.lines().any(|l| l == "/games/Star System/a.vx2"), "{ex}");
 }

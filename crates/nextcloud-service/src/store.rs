@@ -3,7 +3,7 @@
 //! over the config's `paused` until changed again). Pairs from the config
 //! are never written here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,9 @@ pub struct State {
     pub folders: Vec<Added>,
     /// Pair id → paused.
     pub paused: BTreeMap<String, bool>,
+    /// Pair id → files skipped here (the server could not deliver them).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub skipped: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Default for State {
@@ -37,6 +40,7 @@ impl Default for State {
             version: VERSION,
             folders: Vec::new(),
             paused: BTreeMap::new(),
+            skipped: BTreeMap::new(),
         }
     }
 }
@@ -81,6 +85,11 @@ pub fn pairs(cfg: &Config, st: &State, home: &Path) -> Vec<PairCfg> {
             eprintln!("nextcloud: {id} overlaps another folder pair; left out");
             return;
         }
+        let skipped = st
+            .skipped
+            .get(&id)
+            .map(|s| s.iter().cloned().collect())
+            .unwrap_or_default();
         out.push(PairCfg {
             paused: st.paused.get(&id).copied().unwrap_or(paused),
             id,
@@ -88,6 +97,7 @@ pub fn pairs(cfg: &Config, st: &State, home: &Path) -> Vec<PairCfg> {
             root,
             remote: crate::nc::norm(remote),
             skip: skip.to_vec(),
+            skipped,
             source,
         });
     };
@@ -100,6 +110,21 @@ pub fn pairs(cfg: &Config, st: &State, home: &Path) -> Vec<PairCfg> {
         }
     }
     out
+}
+
+/// Skips (`on`) or un-skips a file of a pair here.
+pub fn skip_file(dir: &Path, id: &str, rel: &str, on: bool) -> std::io::Result<()> {
+    edit(dir, |s| {
+        let set = s.skipped.entry(id.to_string()).or_default();
+        if on {
+            set.insert(rel.to_string());
+        } else {
+            set.remove(rel);
+        }
+        if set.is_empty() {
+            s.skipped.remove(id);
+        }
+    })
 }
 
 /// "Sync this folder…": `local` defaults to `~/Nextcloud/<name>`. Errors:
@@ -146,6 +171,7 @@ pub fn remove_folder(dir: &Path, home: &Path, id: &str) -> Result<(), &'static s
         let found = before != s.folders.len();
         if found {
             s.paused.remove(id);
+            s.skipped.remove(id);
         }
         found
     })

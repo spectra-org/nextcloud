@@ -129,6 +129,35 @@ pub async fn run(cmd: &str, args: &[String]) -> anyhow::Result<()> {
             seq,
             folder: folder(args.first(), &state)?.context("remove <folder>")?,
         },
+        "log" => {
+            let folder = folder(args.first(), &state)?.context("log <folder>")?;
+            link.send(&ClientMsg::Log { seq, folder }).await?;
+            let lines = link
+                .within(WAIT, |r: ServerMsg| match r {
+                    ServerMsg::Log { seq: 1, lines, .. } => Some(Ok(lines)),
+                    ServerMsg::Done { seq: 1, error } => Some(Err(error)),
+                    _ => None,
+                })
+                .await
+                .context("no answer from the service")?
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            if lines.is_empty() {
+                println!("No run yet.");
+            }
+            for l in lines {
+                println!("{l}");
+            }
+            return Ok(());
+        }
+        "skip" | "unskip" => {
+            let folder = folder(args.first(), &state)?.context("skip <folder> <file>")?;
+            let path = args.get(1).context("skip <folder> <file>")?.clone();
+            if cmd == "skip" {
+                ClientMsg::SkipFile { seq, folder, path }
+            } else {
+                ClientMsg::UnskipFile { seq, folder, path }
+            }
+        }
         "logout" => ClientMsg::AccountLogout {
             seq,
             account: String::new(),

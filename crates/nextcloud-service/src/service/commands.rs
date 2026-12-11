@@ -2,7 +2,7 @@
 //! the account, and the server calls (`calls`). Each answers with `done` or
 //! its own reply, carrying the command's `seq`.
 
-use spectra_nextcloud_core::protocol::{ClientMsg, ServerMsg};
+use spectra_nextcloud_core::protocol::{ClientMsg, LOG_LINES, ServerMsg};
 
 use super::{Hub, calls};
 use crate::account;
@@ -41,6 +41,30 @@ fn pause(hub: &Hub, folder: &Option<String>, paused: bool) -> Result<(), String>
     Ok(())
 }
 
+/// "Skip this file" / "Un-skip": `path` relative to the pair, inside it.
+fn skip(hub: &Hub, folder: &str, path: &str, on: bool) -> Result<(), String> {
+    ids(hub, &Some(folder.to_string()))?;
+    let rel = path.trim_matches('/');
+    if rel.is_empty()
+        || rel
+            .split('/')
+            .any(|c| c == ".." || c == "." || c.is_empty())
+    {
+        return Err("bad_path".into());
+    }
+    store::skip_file(&hub.dirs.state, folder, rel, on).map_err(|_| "store")?;
+    hub.reload();
+    Ok(())
+}
+
+/// A run log's last lines (none before the first run).
+fn last_lines(path: &std::path::Path) -> Vec<String> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    let from = lines.len().saturating_sub(LOG_LINES);
+    lines[from..].iter().map(|l| l.to_string()).collect()
+}
+
 pub async fn run(hub: &Hub, m: ClientMsg) -> Vec<ServerMsg> {
     let seq = m.seq();
     match m {
@@ -68,6 +92,16 @@ pub async fn run(hub: &Hub, m: ClientMsg) -> Vec<ServerMsg> {
                 .map_err(String::from);
             done(seq, r)
         }
+        ClientMsg::SkipFile { folder, path, .. } => done(seq, skip(hub, &folder, &path, true)),
+        ClientMsg::UnskipFile { folder, path, .. } => done(seq, skip(hub, &folder, &path, false)),
+        ClientMsg::Log { folder, .. } => match ids(hub, &Some(folder.clone())) {
+            Ok(_) => vec![ServerMsg::Log {
+                seq,
+                lines: last_lines(&engine::log_path(&hub.dirs.state, &folder)),
+                folder,
+            }],
+            Err(e) => done(seq, Err(e)),
+        },
         ClientMsg::AccountAdd { form, .. } => {
             let r = hub
                 .account

@@ -15,6 +15,9 @@ use crate::model::{Activity, NextcloudState, PathEntry, Share, Version};
 /// Bumped on any change a peer of another version could misread.
 pub const VERSION: u32 = 1;
 
+/// The lines a `log` answer carries at most.
+pub const LOG_LINES: usize = 200;
+
 /// A file or folder: `path` (local, inside a folder pair) or `remote`
 /// (on the server, from the user's root).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,6 +246,28 @@ pub enum ClientMsg {
         #[serde(default)]
         local: Option<String>,
     },
+    /// Skips a file of a pair here (`path` relative to it; the server
+    /// can't deliver it): it stays out of every run until `unskip_file`.
+    SkipFile {
+        #[serde(default)]
+        seq: u64,
+        folder: String,
+        path: String,
+    },
+    UnskipFile {
+        #[serde(default)]
+        seq: u64,
+        folder: String,
+        path: String,
+    },
+    /// A folder pair's last run, as nextcloudcmd logged it (the window's
+    /// "Show log", `spectra-nextcloud log`): `log`. Read here only, never
+    /// sent anywhere else.
+    Log {
+        #[serde(default)]
+        seq: u64,
+        folder: String,
+    },
     /// Removes a pair added here (a config one: `in_config`). The files stay.
     RemoveFolder {
         #[serde(default)]
@@ -347,6 +372,13 @@ pub enum ServerMsg {
         remote: String,
         names: Vec<String>,
     },
+    /// A folder pair's last run: its log's last lines (at most
+    /// [`LOG_LINES`]; none when it has not run yet).
+    Log {
+        seq: u64,
+        folder: String,
+        lines: Vec<String>,
+    },
     /// A local file the service made (a version's copy).
     File {
         seq: u64,
@@ -383,6 +415,9 @@ impl ClientMsg {
             | Self::ResolveConflict { seq, .. }
             | Self::AddFolder { seq, .. }
             | Self::RemoveFolder { seq, .. }
+            | Self::Log { seq, .. }
+            | Self::SkipFile { seq, .. }
+            | Self::UnskipFile { seq, .. }
             | Self::Subfolders { seq, .. }
             | Self::BrowseUrl { seq }
             | Self::AccountAdd { seq, .. }

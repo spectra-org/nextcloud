@@ -25,9 +25,6 @@ fn folder(f: &FolderState) -> String {
     if let Some(p) = &f.progress {
         s += &format!(" ({} files)", p.files_done);
     }
-    if let Some(e) = &f.error {
-        s += &format!(" ({e})");
-    }
     if !f.conflicts.is_empty() {
         s += &format!(", {} conflict(s)", f.conflicts.len());
     }
@@ -36,6 +33,30 @@ fn folder(f: &FolderState) -> String {
     }
     if f.source == "app" {
         s += ", added here";
+    }
+    // A failed folder: why, what to do, and where the details are.
+    if let Some(kind) = &f.error {
+        let reason = f
+            .reason
+            .clone()
+            .unwrap_or_else(|| crate::engine::log::fail::reason_of(kind, &f.local));
+        s += &format!("\n    {reason} [{kind}]");
+        if let Some(h) = &f.hint {
+            s += &format!("\n    The server's admin can repair it: {h}");
+        }
+        if let Some(file) = &f.file {
+            s += &format!(
+                "\n    spectra-nextcloud skip {} '{file}' leaves it out here",
+                f.name
+            );
+        }
+        s += &format!("\n    spectra-nextcloud log {} shows the last run", f.name);
+    }
+    for file in &f.skipped {
+        s += &format!(
+            "\n    skipped here: {file} (spectra-nextcloud unskip {} '{file}')",
+            f.name
+        );
     }
     s
 }
@@ -68,4 +89,47 @@ pub fn folders_text(s: &NextcloudState) -> String {
         return "No folder pairs ([[sync.folders]] in nextcloud.toml).\n".into();
     }
     s.folders.iter().map(|f| folder(f) + "\n").collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_folder_says_why_and_what_to_do() {
+        let s = NextcloudState {
+            folders: vec![FolderState {
+                name: "Documents".into(),
+                local: "~/Documents".into(),
+                remote: "/Documents".into(),
+                state: PairState::Error,
+                error: Some("server_file_broken".into()),
+                reason: Some(
+                    "The server can't deliver one file: a.vx2 (it may be missing on the server)"
+                        .into(),
+                ),
+                file: Some("games/a.vx2".into()),
+                hint: Some("occ files:scan alice --path=\"alice/files/Documents/games\"".into()),
+                skipped: vec!["old/b.vx2".into()],
+                conflicts: vec!["newconf (conflicted copy 2026-12-11 080210).cfg".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let t = folders_text(&s);
+        assert_eq!(
+            t,
+            "Documents  ~/Documents <-> /Documents  error, 1 conflict(s)\n    \
+             The server can't deliver one file: a.vx2 (it may be missing on the server) [server_file_broken]\n    \
+             The server's admin can repair it: occ files:scan alice --path=\"alice/files/Documents/games\"\n    \
+             spectra-nextcloud skip Documents 'games/a.vx2' leaves it out here\n    \
+             spectra-nextcloud log Documents shows the last run\n    \
+             skipped here: old/b.vx2 (spectra-nextcloud unskip Documents 'old/b.vx2')\n"
+        );
+        // An older service without a reason: the kind's words.
+        let mut old = s.clone();
+        old.folders[0].reason = None;
+        old.folders[0].error = Some("other_client".into());
+        assert!(folders_text(&old).contains("Quit the Nextcloud desktop client"));
+    }
 }

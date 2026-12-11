@@ -1,4 +1,5 @@
-//! The one "Sign in" notification (org.freedesktop.Notifications). Its
+//! The "Sign in" notification and the one for a file skipped (the server
+//! can't deliver it; org.freedesktop.Notifications). Their
 //! action opens this app's window, because the user clicked it; nothing
 //! opens otherwise. The window opens the login page only on the user's
 //! press there.
@@ -22,7 +23,13 @@ pub struct Desktop {
     pub open: Arc<dyn Fn() + Send + Sync>,
 }
 
-async fn show(open: Arc<dyn Fn() + Send + Sync>) -> zbus::Result<()> {
+/// One notification; its action (`key`, `label`) opens the window.
+async fn show(
+    open: Arc<dyn Fn() + Send + Sync>,
+    summary: &str,
+    body: &str,
+    (key, label): (&str, &str),
+) -> zbus::Result<()> {
     let conn = Connection::session().await?;
     let rule = MatchRule::builder()
         .msg_type(MsgType::Signal)
@@ -42,9 +49,9 @@ async fn show(open: Arc<dyn Fn() + Send + Sync>) -> zbus::Result<()> {
                 "Nextcloud",
                 0u32,
                 "cloud",
-                "Nextcloud needs you to sign in",
-                "Nothing syncs until you sign in again. Your files stay as they are.",
-                vec!["signin", "Sign in"],
+                summary,
+                body,
+                vec![key, label],
                 hints,
                 0i32,
             ),
@@ -57,7 +64,7 @@ async fn show(open: Arc<dyn Fn() + Send + Sync>) -> zbus::Result<()> {
             Some("ActionInvoked") => {
                 if let Ok((n, action)) = m.body().deserialize::<(u32, String)>()
                     && n == id
-                    && action == "signin"
+                    && action == key
                 {
                     open();
                     return Ok(());
@@ -80,7 +87,30 @@ impl Notifier for Desktop {
     fn signin(&self) -> BoxFuture<'static, ()> {
         let open = self.open.clone();
         Box::pin(async move {
-            if let Err(e) = show(open).await {
+            let r = show(
+                open,
+                "Nextcloud needs you to sign in",
+                "Nothing syncs until you sign in again. Your files stay as they are.",
+                ("signin", "Sign in"),
+            )
+            .await;
+            if let Err(e) = r {
+                eprintln!("nextcloud: no notification ({e})");
+            }
+        })
+    }
+
+    fn skipped(&self, name: String) -> BoxFuture<'static, ()> {
+        let open = self.open.clone();
+        Box::pin(async move {
+            let r = show(
+                open,
+                &format!("Skipping {name}: the server can't deliver it"),
+                "The rest of the folder syncs. Un-skip it in the Nextcloud window once the server is repaired.",
+                ("open", "Open"),
+            )
+            .await;
+            if let Err(e) = r {
                 eprintln!("nextcloud: no notification ({e})");
             }
         })

@@ -20,6 +20,8 @@ pub struct PairCfg {
     pub root: PathBuf,
     pub remote: String,
     pub skip: Vec<String>,
+    /// Files skipped here (the app's state), relative to the pair.
+    pub skipped: Vec<String>,
     /// `config` or `app`.
     pub source: &'static str,
     pub paused: bool,
@@ -61,6 +63,13 @@ pub struct Pair {
     pub next_poll: Instant,
     pub last_sync: Option<u64>,
     pub error: Option<String>,
+    /// With `error`: its words.
+    pub reason: Option<String>,
+    /// With `server_file_broken`: the file and the admin's repair.
+    pub file: Option<String>,
+    pub hint: Option<String>,
+    /// The file the server could not deliver, and in how many runs in a row.
+    pub broken: Option<(String, u32)>,
     pub failures: u32,
     pub progress: Option<Progress>,
     pub remote_changed: bool,
@@ -81,10 +90,21 @@ impl Pair {
             next_poll: now,
             last_sync: None,
             error: None,
+            reason: None,
+            file: None,
+            hint: None,
+            broken: None,
             failures: 0,
             progress: None,
             remote_changed: false,
         }
+    }
+
+    /// A failed run or start: its kind and words.
+    pub fn fail(&mut self, f: super::log::fail::Failure) {
+        self.error = Some(f.kind.into());
+        self.reason = Some(f.reason);
+        self.file = f.file;
     }
 
     pub fn stop(&mut self) {
@@ -129,6 +149,11 @@ impl Pair {
             paused: self.cfg.paused,
             last_sync: self.last_sync,
             error: self.error.clone(),
+            reason: self.reason.clone(),
+            file: self.file.clone(),
+            hint: self.hint.clone(),
+            skipped: self.cfg.skipped.clone(),
+            failures: self.failures,
             progress: self.progress.clone(),
             pending: self.files.pending.len() as u32,
             remote_changed: self.remote_changed,
@@ -150,6 +175,7 @@ mod tests {
             root: "/h/Pictures".into(),
             remote: "/Photos".into(),
             skip: vec!["/Photos/Raw".into(), "Old/2019".into(), "/Photos".into()],
+            skipped: vec![],
             source: "config",
             paused: false,
         };

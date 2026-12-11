@@ -158,6 +158,8 @@ pub async fn serve(o: Opts) -> anyhow::Result<()> {
     let cfg = o.config.unwrap_or_else(load_config);
     let (etx, erx) = spectra_rt::sync::mpsc::unbounded_channel::<engine::Msg>();
     let to_engine = etx.clone();
+    let notifier = o.notifier.clone();
+    let (skip_tx, skip_rx) = spectra_rt::sync::mpsc::unbounded_channel::<(String, String)>();
     let acc = account::spawn(
         account::Ctx {
             dir: o.dirs.state.clone(),
@@ -181,6 +183,9 @@ pub async fn serve(o: Opts) -> anyhow::Result<()> {
             dir: o.dirs.state.clone(),
             refused: Box::new(move || {
                 let _ = refused.send(account::Msg::Refused);
+            }),
+            skip: Box::new(move |id, file| {
+                let _ = skip_tx.send((id.to_string(), file.to_string()));
             }),
         },
         Setup {
@@ -222,6 +227,7 @@ pub async fn serve(o: Opts) -> anyhow::Result<()> {
         o.socket.display()
     );
     let composer = spectra_rt::spawn(compose(hub.clone()));
+    let skipper = spectra_rt::spawn(auto_skip(hub.clone(), skip_rx, notifier));
     let watcher = spectra_rt::spawn(watch_config(hub.clone()));
     let (listener, release) = bound.into_parts();
     let server = spectra_rt::spawn(client::accept(listener, hub.clone()));
@@ -233,6 +239,7 @@ pub async fn serve(o: Opts) -> anyhow::Result<()> {
     release.release();
     server.abort();
     composer.abort();
+    skipper.abort();
     watcher.abort();
     eprintln!("nextcloud: stopped");
     Ok(())
@@ -278,6 +285,25 @@ async fn compose(hub: Arc<Hub>) {
             r = folders.changed() => if r.is_err() { return },
             r = acc.changed() => if r.is_err() { return },
         }
+    }
+}
+
+/// A file the server could not deliver twice in a row: skipped here for
+/// its pair (the rest syncs), one notification; the window un-skips it.
+async fn auto_skip(
+    hub: Arc<Hub>,
+    mut rx: spectra_rt::sync::mpsc::UnboundedReceiver<(String, String)>,
+    notifier: Arc<dyn Notifier>,
+) {
+    while let Some((id, file)) = rx.recv().await {
+        if let Err(e) = store::skip_file(&hub.dirs.state, &id, &file, true) {
+            eprintln!("nextcloud: could not skip a file: {e}");
+            continue;
+        }
+        eprintln!("nextcloud: {id}: skipping a file the server can't deliver");
+        hub.reload();
+        let name = file.rsplit('/').next().unwrap_or(&file).to_string();
+        spectra_rt::spawn(notifier.skipped(name));
     }
 }
 

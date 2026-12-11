@@ -16,12 +16,14 @@ spectra-nextcloud: Nextcloud folder sync (nextcloudcmd) and your shared Nextclou
   pause [folder] | resume [folder]
   add <remote> [local]          sync a server folder (local: ~/Nextcloud/<name>)
   remove <folder>               stop syncing a pair added here (the files stay)
+  log <folder>                  its last run's log (the last 200 lines)
+  skip <folder> <file>          leave a file out of the pair here (the server can't deliver it)
+  unskip <folder> <file>        take it back in
   login [server] [--this-app-only]
                                 sign in (opens your server's page in the browser)
   logout                        sign out everywhere (revokes the app password)
   app [open|toggle|close|quit] [--page folders|accounts]
                                 the window (on that page)
-|toggle|close|quit]  the window
   quit                          stop the service
 
 <folder> is its local path or name; `-` or none: every pair.";
