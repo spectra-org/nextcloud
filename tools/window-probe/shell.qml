@@ -102,7 +102,17 @@ ShellRoot {
             remote: "/Photos",
             source: "config",
             state: "conflict",
-            conflicts: ["IMG_2041 (conflicted copy 2026-12-10 101512).jpg", "a (conflicted copy 2026-12-10 101512).jpg"]
+            conflicts: ["IMG_2041 (conflicted copy 2026-12-10 101512).jpg", "a (conflicted copy 2026-12-10 101512).jpg"],
+            skipped_folders: [
+                {
+                    path: "Raw",
+                    source: "config"
+                },
+                {
+                    path: "Wallpapers",
+                    source: "app"
+                }
+            ]
         },
         {
             id: "/home/alice/Videos",
@@ -416,6 +426,71 @@ ShellRoot {
                 log("log closed=" + (root.find(content, "nextcloudLog") === null) + " sent=" + JSON.stringify(Nextcloud.sent.filter(m => m.type === "log")));
                 break;
             case 40:
+                // Choose what to sync (CF1) from the Pictures row's line (SR1).
+                Nextcloud.sent = [];
+                Nextcloud.fake = root.signedIn(null);
+                Nextcloud.fakeTree = {
+                    "/Photos": ["2025", "2026", "Raw", "Screenshots", "Wallpapers"],
+                    "/Photos/2025": ["Family", "Trips"],
+                    "/Photos/2025/Family": [],
+                    "/Photos/2025/Trips": []
+                };
+                Nextcloud.fakeSizes = {
+                    "/Photos/2025": 38.1e9,
+                    "/Photos/2025/Family": 16.7e9,
+                    "/Photos/2025/Trips": 21.4e9,
+                    "/Photos/2026": 12.9e9,
+                    "/Photos/Raw": 212e9,
+                    "/Photos/Screenshots": 1.3e9,
+                    "/Photos/Wallpapers": 4.2e9
+                };
+                Nextcloud.fakePreviews = {
+                    "/home/alice/Pictures/2025/Family": {
+                        files: 2140,
+                        bytes: 16.6e9,
+                        only_here: 3
+                    }
+                };
+                break;
+            case 41:
+                {
+                    const pics = root.find(content, "nextcloudRow:Pictures");
+                    const line = root.find(pics, "nextcloudSkippedFolders");
+                    log("skipped line visible=" + line?.visible + " text=" + line?.text);
+                    shot("folders-skipped");
+                    line.clicked();
+                    break;
+                }
+            case 42:
+                {
+                    const c = root.find(content, "nextcloudChoose");
+                    log("choose open=" + (c !== null) + " nodes=" + JSON.stringify(c?.nodes.map(n => n.path + ":" + c.stateOf(n.path))));
+                    c.expand("2025");
+                    break;
+                }
+            case 43:
+                {
+                    const c = root.find(content, "nextcloudChoose");
+                    c.toggle("2025/Family");
+                    c.toggle("Wallpapers");
+                    c.toggle("Raw");
+                    log("toggled added=" + JSON.stringify(c.added) + " removed=" + JSON.stringify(c.removed) + " 2025=" + c.stateOf("2025") + " raw=" + c.stateOf("Raw"));
+                    break;
+                }
+            case 44:
+                {
+                    const c = root.find(content, "nextcloudChoose");
+                    log("summary " + c.summary());
+                    shot("folders-choose");
+                    break;
+                }
+            case 45:
+                root.find(content, "nextcloudChooseApply").clicked();
+                break;
+            case 46:
+                log("applied sent=" + JSON.stringify(Nextcloud.sent.filter(m => m.type.indexOf("skip") >= 0)) + " open=" + (root.find(content, "nextcloudChoose") !== null));
+                break;
+            case 48:
                 Qt.quit();
                 break;
             }

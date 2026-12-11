@@ -8,3 +8,4 @@ NextcloudAccountAdd NextcloudAccountAdd.qml
 NextcloudAccountDetail NextcloudAccountDetail.qml
 NextcloudAddFolder NextcloudAddFolder.qml
 NextcloudLogView NextcloudLogView.qml
+NextcloudChooseFolders NextcloudChooseFolders.qml

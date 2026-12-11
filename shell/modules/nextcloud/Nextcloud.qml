@@ -10,7 +10,11 @@ import "../accounts/accounts.js" as Accounts
 //   info:     the state (empty while none answers)
 //   folders, account, overall ("idle", "syncing", … "signin"), signedIn
 //   syncNow(id?), pause(id?), resume(id?), removeFolder(id)
-//   addFolder(remote, local, cb(error)), subfolders(remote, cb(names, error))
+//   addFolder(remote, local, cb(error)),
+//   subfolders(remote, cb(names, error, sizes))
+//   skipFolder(id, path), unskipFolder(id, path),
+//   skipPreview(id, path, cb({files, bytes, only_here}, error)),
+//   skippedLine(f) (SR1's line, "" with none), bytes(n) ("4.2 GB")
 //   reason(f), failActions(f), skipFile(id, path), unskipFile(id, path),
 //   log(id, cb(lines, error))
 //   norm(remote), pairOf(remote): the pair syncing that server folder;
@@ -23,6 +27,10 @@ Singleton {
     property var fake: null
     // A probe's server folders: path -> names (`subfolders` answers from it).
     property var fakeTree: ({})
+    // A probe's folder sizes on the server (path -> bytes) and its local
+    // previews ("<id>/<path>" -> {files, bytes, only_here}).
+    property var fakeSizes: ({})
+    property var fakePreviews: ({})
     // A probe's run logs: folder id -> lines (`log` answers from it).
     property var fakeLogs: ({})
     property var sent: []
@@ -91,7 +99,8 @@ Singleton {
                 cb(r.error);
         });
     }
-    // The folders in a server folder: cb(names, "") or cb([], error).
+    // The folders in a server folder: cb(names, "", sizes) or cb([], error,
+    // []); sizes[i] in bytes is names[i]'s (empty from an older service).
     function subfolders(remote: string, cb: var): void {
         const path = norm(remote);
         if (!live) {
@@ -102,12 +111,64 @@ Singleton {
                 }
             ]);
             const names = fakeTree[path];
-            cb(names ?? [], names ? "" : "not_found");
+            const base = path === "/" ? "" : path;
+            cb(names ?? [], names ? "" : "not_found", (names ?? []).map(n => fakeSizes[base + "/" + n] ?? 0));
             return;
         }
         NextcloudLink.request("subfolders", {
             remote: path
-        }, r => cb(r.ok ? (r.msg?.names ?? []) : [], r.error));
+        }, r => cb(r.ok ? (r.msg?.names ?? []) : [], r.error, r.ok ? (r.msg?.sizes ?? []) : []));
+    }
+    // "Choose what to sync": `path` relative to the pair. Skipping moves
+    // the local copy to the trash on the next run (files changed here
+    // stay); un-skipping downloads it on the next run.
+    function skipFolder(id: string, path: string): void {
+        request("skip_folder", {
+            folder: id,
+            path: path
+        }, null);
+    }
+    function unskipFolder(id: string, path: string): void {
+        request("unskip_folder", {
+            folder: id,
+            path: path
+        }, null);
+    }
+    // What skipping it does here: cb({files, bytes, only_here}, error).
+    function skipPreview(id: string, path: string, cb: var): void {
+        if (!live) {
+            const p = fakePreviews[id + "/" + path];
+            cb(p ?? {
+                files: 0,
+                bytes: 0,
+                only_here: 0
+            }, "");
+            return;
+        }
+        NextcloudLink.request("skip_preview", {
+            folder: id,
+            path: path
+        }, r => cb(r.ok ? r.msg : null, r.error));
+    }
+    // A size in bytes, as "4.2 GB" (decimal units, like the server's).
+    function bytes(n: real): string {
+        const u = ["B", "KB", "MB", "GB", "TB"];
+        let i = 0;
+        while (n >= 1000 && i < u.length - 1) {
+            n /= 1000;
+            i++;
+        }
+        return (i === 0 || n >= 100 ? Math.round(n) : n.toFixed(1)) + " " + u[i];
+    }
+    // SR1: "2 folders not synced · Raw (config), Wallpapers" (two names,
+    // then "+N"); "" with none.
+    function skippedLine(f: var): string {
+        const s = f?.skipped_folders ?? [];
+        if (s.length === 0)
+            return "";
+        const names = s.slice(0, 2).map(d => d.path + (d.source === "config" ? " (config)" : ""));
+        const more = s.length > 2 ? " +" + (s.length - 2) : "";
+        return plural(s.length, "folder", "folders") + " not synced · " + names.join(", ") + more;
     }
     // A server path from `/`, no trailing slash (the service's norm).
     function norm(remote: string): string {
@@ -192,6 +253,7 @@ Singleton {
                 server: "The server had an error; it may be busy or updating",
                 tls: "The server's certificate isn't trusted",
                 no_client: "nextcloudcmd is missing (it comes with spectra-nextcloud)",
+                trash: "A skipped folder could not be moved to the trash; nothing was deleted",
                 failed: "The sync failed (Show log has the details)"
             })[kind] ?? (kind !== "" ? kind : "The sync failed");
     }

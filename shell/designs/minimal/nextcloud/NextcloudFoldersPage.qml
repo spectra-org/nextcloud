@@ -17,6 +17,7 @@ import "."
 // (Esc or Close goes back).
 //   adding: the add form is shown (a probe sets it)
 //   logOf:  the folder id whose log is shown ("" none; a probe sets it)
+//   choosing: the folder id whose "Choose what to sync" is shown
 FocusScope {
     id: root
 
@@ -24,12 +25,19 @@ FocusScope {
     property bool adding: false
     property string logOf: ""
     readonly property var logFolder: folders.find(f => f.id === logOf) ?? null
-    readonly property bool busy: adding || logOf !== ""
+    property string choosing: ""
+    readonly property var chooseFolder: folders.find(f => f.id === choosing) ?? null
+    readonly property bool busy: adding || logOf !== "" || choosing !== ""
 
     objectName: "nextcloudFolders"
 
     function closeLog(): void {
         logOf = "";
+        list.forceActiveFocus();
+    }
+
+    function closeChoose(): void {
+        choosing = "";
         list.forceActiveFocus();
     }
 
@@ -136,6 +144,7 @@ FocusScope {
                 folder: modelData
                 onShowLog: root.logOf = modelData.id ?? ""
                 onSignIn: NextcloudApp.page = "accounts"
+                onChoose: root.choosing = modelData.id ?? ""
             }
         }
 
@@ -178,6 +187,23 @@ FocusScope {
             sourceComponent: NextcloudLogView {
                 folder: root.logFolder
                 onClosed: root.closeLog()
+            }
+        }
+
+        Loader {
+            active: root.chooseFolder !== null
+            visible: active
+            anchors.top: list.top
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Look.space.lg
+            x: Look.space.lg
+            width: parent.width - 2 * Look.space.lg
+            focus: active
+            onLoaded: item.focusFirst()
+            sourceComponent: NextcloudChooseFolders {
+                folder: root.chooseFolder
+                onFinished: root.closeChoose()
+                onCancelled: root.closeChoose()
             }
         }
 

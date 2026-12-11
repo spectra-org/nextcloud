@@ -6,7 +6,10 @@
 # the press), 3 done, then "Add folder…" (the server's folders filtered and
 # opened, one already syncing refused, add_folder sent), then failed
 # folders (each says why; its actions pressed: sync_now, skip_file,
-# unskip_file, pause; Show log opens the last run's log). Prints PROBE
+# unskip_file, pause; Show log opens the last run's log), then "Choose
+# what to sync" from a pair's skipped-folders line (a folder unticked, one
+# ticked again, a config one locked; Apply sends skip_folder and
+# unskip_folder). Prints PROBE
 # lines; with an output dir also the pictures. Isolated: a private Xvfb
 # (-nolisten unix), temporary XDG dirs and socket, no D-Bus, a fake
 # xdg-open that only records.

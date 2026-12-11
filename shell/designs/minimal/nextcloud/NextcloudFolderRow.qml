@@ -12,10 +12,13 @@ import "."
 // under it its actions (Nextcloud.failActions: Try again, Show log, Sign
 // in, Skip this file, Pause; Tab reaches them, Enter presses) and, for a
 // file the server can't deliver, the admin's repair. Files skipped here
-// are listed with Un-skip.
+// are listed with Un-skip. Skipped subfolders show as one line ("2 folders
+// not synced · Raw (config), Wallpapers ›") that opens "Choose what to
+// sync", as its button beside Sync now does.
 //   folder: a state.folders entry
 //   showLog(): Show log was pressed
 //   signIn(): Sign in was pressed
+//   choose(): Choose what to sync was pressed
 Rectangle {
     id: root
 
@@ -30,6 +33,7 @@ Rectangle {
 
     signal showLog
     signal signIn
+    signal choose
 
     function act(id: string): void {
         if (id === "retry")
@@ -92,6 +96,35 @@ Rectangle {
             elide: Text.ElideRight
             color: root.line.tone === "" ? Theme.onSurfaceVariant : NextcloudLook.tone(root.line.tone)
             text: root.line.text
+        }
+        ListRow {
+            id: skippedLine
+            objectName: "nextcloudSkippedFolders"
+            readonly property string text: Nextcloud.skippedLine(root.f)
+            visible: text !== ""
+            width: Math.min(parent.width, skippedText.implicitWidth + skippedGo.width + Look.space.xs)
+            height: visible ? Look.control.sm - Look.space.md : 0
+            radius: Look.radiusSmall
+            Accessible.name: text + ": choose what to sync"
+            onClicked: root.choose()
+
+            Label {
+                id: skippedText
+                width: Math.min(implicitWidth, body.width - skippedGo.width - Look.space.xs)
+                anchors.verticalCenter: parent.verticalCenter
+                role: "caption"
+                elide: Text.ElideRight
+                color: Theme.onSurfaceVariant
+                text: skippedLine.text
+            }
+            Icon {
+                id: skippedGo
+                anchors.left: skippedText.right
+                anchors.verticalCenter: parent.verticalCenter
+                name: "chevron_right"
+                size: Look.icon.sm
+                color: Theme.onSurfaceVariant
+            }
         }
         Label {
             visible: text !== "" && root.actions.length > 0
@@ -202,6 +235,15 @@ Rectangle {
             enabled: !root.f.paused && root.state_ !== "syncing" && Nextcloud.signedIn
             accessibleName: "Sync " + (root.f.name ?? "") + " now"
             onClicked: Nextcloud.syncNow(root.f.id)
+        }
+        IconButton {
+            objectName: "nextcloudChooseButton"
+            size: "sm"
+            kind: "plain"
+            icon: "checklist"
+            enabled: Nextcloud.signedIn
+            accessibleName: "Choose what to sync in " + (root.f.name ?? "")
+            onClicked: root.choose()
         }
         IconButton {
             // Its place is kept on every row: the glyphs stay in one column.
