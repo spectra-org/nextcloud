@@ -4,7 +4,9 @@
 # journal, a name the server refuses, a big file (chunked), names that
 # differ in case, progress during a long run, offline, and a revoked app
 # password; one file the server can't deliver (named, skipped after two
-# runs, un-skipped once repaired) and the journal held by another program.
+# runs, un-skipped once repaired), the journal held by another program,
+# and a folder skipped from the app (its copy in the trash, the server
+# keeps it, later runs leave it out; un-skipped, it comes back).
 {
     pkgs,
     spectra-nextcloud,
@@ -215,6 +217,50 @@ in
                     file_until(f"{HOME}/Photos/Raw/raw1.dng", "raw", timeout=120)
                     file_until(f"{HOME}/Photos/Raw/2026/raw2.dng", "raw2", timeout=60)
                     until("idle", idle)
+
+                with subtest("a folder skipped from the app: its copy in the trash, the server keeps it; un-skipped, it comes back"):
+                    # A file new here, not uploaded yet: it stays, not synced.
+                    user(f"{NC} pause ~/Photos")
+                    until("Photos paused", lambda s: folder("Photos", s)["state"] == "paused")
+                    user("printf 'only here' > ~/Photos/Raw/new-here.txt")
+                    p = call({"type": "skip_preview", "seq": 7, "folder": f"{HOME}/Photos", "path": "/Photos/Raw"})
+                    assert (p["type"], p["path"], p["files"], p["only_here"]) == ("skip_preview", "Raw", 3, 1), p
+                    user(f"{NC} skip ~/Photos Raw")
+                    s = status()
+                    assert {"path": "Raw", "source": "app"} in folder("Photos", s)["skipped_folders"], folder("Photos", s)
+                    before = folder("Photos", s).get("last_sync", 0)
+                    user(f"{NC} resume ~/Photos")
+                    until("Photos synced with Raw skipped", lambda s: idle(s) and folder("Photos", s).get("last_sync", 0) > before, timeout=120)
+                    print(run_log("home_alice_Photos")[-2000:])
+                    print(user("find ~/Photos ~/.local/share/Trash | sort"))
+                    assert "Raw/" in user("cat ~/.local/state/spectra/nextcloud/runs/home_alice_Photos/unsynced.lst")
+                    assert user("cat ~/.local/share/Trash/files/Raw/raw1.dng") == "raw"
+                    assert user("cat ~/.local/share/Trash/files/Raw/2026/raw2.dng") == "raw2"
+                    user("test ! -e ~/.local/share/Trash/files/Raw/new-here.txt")
+                    assert "Path=/home/alice/Photos/Raw\n" in user("cat ~/.local/share/Trash/info/Raw.trashinfo")
+                    user("test ! -e ~/Photos/Raw/raw1.dng && test ! -e ~/Photos/Raw/2026")
+                    assert user("cat ~/Photos/Raw/new-here.txt") == "only here"
+                    assert user("cat ~/Photos/a.jpg") == "jpeg", "nothing else deleted"
+                    assert dav("GET", "/Photos/Raw/raw1.dng") == "raw" and dav("GET", "/Photos/Raw/2026/raw2.dng") == "raw2"
+                    assert "new-here.txt" not in server_files("/Photos/Raw")
+                    state = json.loads(user("cat ~/.local/state/spectra/nextcloud/state.json"))
+                    assert not state.get("to_trash"), state
+                    # Later runs leave it out.
+                    dav("PUT", "/Photos/Raw/later.dng", "later")
+                    before = folder("Photos").get("last_sync", 0)
+                    user(f"{NC} sync ~/Photos")
+                    until("Photos synced again", lambda s: idle(s) and folder("Photos", s).get("last_sync", 0) > before, timeout=120)
+                    user("test ! -e ~/Photos/Raw/later.dng")
+                    user("test $(ls ~/.local/share/Trash/info | grep -c '^Raw') -eq 1")
+                    # Un-skipped: downloaded again, nothing deleted on the server.
+                    user(f"{NC} unskip ~/Photos Raw")
+                    file_until(f"{HOME}/Photos/Raw/raw1.dng", "raw", timeout=120)
+                    file_until(f"{HOME}/Photos/Raw/2026/raw2.dng", "raw2", timeout=60)
+                    file_until(f"{HOME}/Photos/Raw/later.dng", "later", timeout=60)
+                    server_until("/Photos/Raw/new-here.txt", "only here")
+                    until("idle after un-skip", idle)
+                    assert dav("GET", "/Photos/Raw/raw1.dng") == "raw"
+                    assert not folder("Photos").get("skipped_folders"), folder("Photos")
 
                 with subtest("a name the server refuses is a per-file error"):
                     user("printf x > ~/Documents/'bad\\name.txt'")
