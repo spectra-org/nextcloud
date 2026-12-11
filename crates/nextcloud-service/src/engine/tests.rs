@@ -416,7 +416,7 @@ async fn a_file_the_server_cant_deliver_is_skipped_after_two_runs() {
         [(id.clone(), "games/Star System/a.vx2".to_string())]
     );
     // Skipped (the service writes it into the setup): the next run's
-    // exclude list has it, anchored and escaped.
+    // selective-sync list has it.
     let mut p = pair(&r.root(), false);
     p.skipped = vec!["games/Star System/a.vx2".into()];
     std::fs::remove_file(r.bin("log")).unwrap();
@@ -424,6 +424,11 @@ async fn a_file_the_server_cant_deliver_is_skipped_after_two_runs() {
     let f = r.folder_where(|f| f.state == PairState::Idle).await;
     assert_eq!(f.skipped, ["games/Star System/a.vx2"]);
     let confdir = r.t.path().join("state/runs").join(super::run::slug(&id));
-    let ex = std::fs::read_to_string(confdir.join("exclude.lst")).unwrap();
-    assert!(ex.lines().any(|l| l == "/games/Star System/a.vx2"), "{ex}");
+    let ex = std::fs::read_to_string(confdir.join("unsynced.lst")).unwrap();
+    let args = std::fs::read_to_string(r.bin("args")).unwrap();
+    assert!(
+        args.lines().last().unwrap().contains("--unsyncedfolders "),
+        "{args}"
+    );
+    assert!(ex.lines().any(|l| l == "games/Star System/a.vx2/"), "{ex}");
 }

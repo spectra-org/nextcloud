@@ -58,33 +58,24 @@ fn write_list(path: &Path, lines: &[String]) -> std::io::Result<Option<PathBuf>>
 /// a backslash in a name).
 const NOTHING_SKIPPED: &str = "\\spectra-nothing-skipped/";
 
-/// The list nextcloudcmd gets: never empty, as it keeps the journal's old
+/// The list nextcloudcmd gets: the skipped folders, and the files skipped
+/// here as `<path>/` (its selective sync matches a path and what is under
+/// it; nextcloudcmd 35 applies no `--exclude` pattern to a file new on the
+/// server, checked in vm-sync). Never empty, as it keeps the journal's old
 /// list when it gets none or an empty one (its `selectiveSyncFixup`), and
 /// an un-skipped folder would never come back.
 fn unsynced_list(cfg: &super::pair::PairCfg) -> Vec<String> {
-    let l = cfg.unsynced();
+    let mut l = cfg.unsynced();
+    l.extend(
+        cfg.skipped
+            .iter()
+            .map(|f| format!("{}/", f.trim_matches('/'))),
+    );
     if l.is_empty() {
         vec![NOTHING_SKIPPED.into()]
     } else {
         l
     }
-}
-
-/// The exclude list: `[sync] exclude`, then the files skipped here,
-/// anchored to the pair (`/` first) with the pattern characters escaped.
-fn exclude_list(sync: &super::SyncCfg, cfg: &super::pair::PairCfg) -> Vec<String> {
-    let escape = |s: &str| {
-        s.chars().fold(String::new(), |mut o, c| {
-            if matches!(c, '*' | '?' | '[' | ']' | '\\') {
-                o.push('\\');
-            }
-            o.push(c);
-            o
-        })
-    };
-    let mut l = sync.exclude.clone();
-    l.extend(cfg.skipped.iter().map(|f| format!("/{}", escape(f))));
-    l
 }
 
 fn unix_now() -> u64 {
@@ -141,7 +132,7 @@ impl Actor {
                 user: creds.user.clone(),
                 password: creds.password.clone(),
                 unsynced: write_list(&confdir.join("unsynced.lst"), &unsynced_list(&p.cfg))?,
-                exclude: write_list(&confdir.join("exclude.lst"), &exclude_list(&sync, &p.cfg))?,
+                exclude: write_list(&dir.join("exclude.lst"), &sync.exclude)?,
                 confdir: confdir.clone(),
                 hidden: sync.hidden,
             })

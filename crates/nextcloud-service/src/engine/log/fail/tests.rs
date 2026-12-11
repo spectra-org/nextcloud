@@ -176,3 +176,21 @@ fn a_timestamp_is_no_status_code() {
         "failed"
     );
 }
+
+// nextcloudcmd 35.0.4's own lines with its journal held by another
+// program (vm-sync): it waits on the lock, then says "database is locked".
+#[test]
+fn a_held_journal_in_nextcloudcmds_words() {
+    let l: Vec<String> = [
+        "12-11 07:21:40:300 [ warning nextcloud.sync.database.sql ]:\tSqlite exec statement error: 5 \"database is locked\" in \"DELETE FROM selectivesync WHERE type == ?1\"",
+        "12-11 07:21:40:300 [ warning nextcloud.sync.database ]:\tSQL error when deleting selective sync list QList(\"\\\\spectra-nothing-skipped/\") \"database is locked\"",
+        "12-11 07:21:55:640 [ warning nextcloud.sync.database ]:\tERROR committing to the database: \"cannot commit transaction - SQL statements in progress\"",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    assert_eq!(
+        classify(&l, "~/Documents", "/Documents", false).kind,
+        "other_client"
+    );
+}

@@ -3,7 +3,8 @@
 # poll, real conflicts and their three resolutions, selective sync, the
 # journal, a name the server refuses, a big file (chunked), names that
 # differ in case, progress during a long run, offline, and a revoked app
-# password.
+# password; one file the server can't deliver (named, skipped after two
+# runs, un-skipped once repaired) and the journal held by another program.
 {
     pkgs,
     spectra-nextcloud,
@@ -25,6 +26,7 @@ in
                 NC = "${spectra-nextcloud}/bin/spectra-nextcloud"
                 BASE = "http://nextcloud"
                 OPENED = "${opened}"
+                SQLITE = "${pkgs.sqlite}/bin/sqlite3"
             ''
             + builtins.readFile ./common.py
             + ''
@@ -232,6 +234,86 @@ in
                     assert not f.get("conflicts") and not f.get("errors"), f
                     print(user("ls ~/Documents"))
 
+                with subtest("one file the server can't deliver: named, skipped after two runs, the rest syncs"):
+                    # What the owner's server had: the file cache lists the file,
+                    # its data is gone from storage. This server drops the cache
+                    # row on the failed GET (the owner's kept it): broken again
+                    # before each run, while the pair is paused.
+                    data = "/var/lib/nextcloud/data/alice/files/Documents/Broken"
+                    dav("MKCOL", "/Documents/Broken")
+                    dav("PUT", "/Documents/Broken/good.txt", "good")
+                    def broken_run(what, ok):
+                        user(f"{NC} pause ~/Documents")
+                        until("Documents paused", lambda s: folder("Documents", s)["state"] == "paused")
+                        dav("PUT", "/Documents/Broken/bad.bin", "will be lost")
+                        machine.succeed(f"rm {data}/bad.bin")
+                        user(f"{NC} resume ~/Documents")
+                        return until(what, ok, timeout=120)
+                    notes_before = len(notifications())
+                    s = broken_run("the first failure", lambda s: folder("Documents", s).get("failures", 0) >= 1)
+                    f = folder("Documents", s)
+                    print(json.dumps(f, indent=1))
+                    print("\n".join(l for l in run_log("home_alice_Documents").splitlines()
+                                    if "bad.bin" in l or "HTTP status 5" in l or "FatalError" in l or "took" in l))
+                    print("server /Documents/Broken after the failed GET:", server_files("/Documents/Broken"))
+                    assert f["error"] == "server_file_broken", f
+                    assert f["file"] == "Broken/bad.bin", f
+                    assert "bad.bin" in f["reason"] and f["hint"].startswith("occ files:scan alice --path="), f
+                    broken_run("skipped after the second run", lambda s: "Broken/bad.bin" in folder("Documents", s).get("skipped", []))
+                    s = until("the rest synced", idle, timeout=120)
+                    file_until(f"{HOME}/Documents/Broken/good.txt", "good")
+                    user("test ! -e ~/Documents/Broken/bad.bin")
+                    ex = user("cat ~/.local/state/spectra/nextcloud/runs/home_alice_Documents/unsynced.lst")
+                    print("selective sync list:", ex)
+                    assert "Broken/bad.bin/" in ex.splitlines(), ex
+                    notes = notifications()[notes_before:]
+                    print(notes)
+                    assert len(notes) == 1 and "Skipping bad.bin" in notes[0], notes
+                    # Broken a third time: skipped, the run never asks for it. By
+                    # selective sync: nextcloudcmd 35 applies no --exclude or
+                    # --exclude-anchored pattern to a file new on the server
+                    # (tried here: it fetched the file with each).
+                    before = folder("Documents")["last_sync"]
+                    s = broken_run("a run with it skipped", lambda s: folder("Documents", s).get("failures", 0) >= 1 or (folder("Documents", s)["state"] == "idle" and folder("Documents", s).get("last_sync", 0) > before))
+                    f = folder("Documents", s)
+                    l = run_log("home_alice_Documents")
+                    print(json.dumps(f, indent=1))
+                    print("\n".join(x for x in l.splitlines() if "bad.bin" in x))
+                    assert f["state"] == "idle" and not f.get("failures"), f
+                    assert 'propagation of "Broken/bad.bin"' not in l, "the skipped file was tried"
+                    assert "bad.bin" in server_files("/Documents/Broken"), "the server lost the row: something fetched it"
+                    # Repaired on the server: un-skip brings it.
+                    machine.succeed(f"printf repaired > {data}/bad.bin && chown nextcloud:nextcloud {data}/bad.bin")
+                    occ("files:scan --path=alice/files/Documents/Broken")
+                    user(f"{NC} unskip ~/Documents Broken/bad.bin")
+                    file_until(f"{HOME}/Documents/Broken/bad.bin", "repaired", timeout=120)
+                    s = until("idle after un-skip", idle)
+                    assert not folder("Documents", s).get("skipped"), folder("Documents", s)
+                    assert "Broken/bad.bin/" not in user("cat ~/.local/state/spectra/nextcloud/runs/home_alice_Documents/unsynced.lst", check=False)[1]
+                    assert len(notifications()) == notes_before + 1, notifications()
+
+                with subtest("the journal held by another program (as the desktop client would)"):
+                    # nextcloudcmd 35 waits on the lock (about 100 s), logs
+                    # "database is locked", and goes on once it is free: a run that
+                    # still fails is other_client (the log's words), one that
+                    # finishes is fine.
+                    db = user("ls ~/Documents/.sync_*.db").strip()
+                    before = folder("Documents")["last_sync"]
+                    user("systemd-run --user --unit=holder sh -c " + shlex.quote(f"(echo 'BEGIN EXCLUSIVE;'; sleep 120) | {SQLITE} {db}"))
+                    time.sleep(2)
+                    user(f"{NC} sync ~/Documents")
+                    s = until("the run ended", lambda s: folder("Documents", s)["state"] == "error" or folder("Documents", s).get("last_sync", 0) > before, timeout=240)
+                    f = folder("Documents", s)
+                    locked = [l for l in run_log("home_alice_Documents").splitlines() if re.search(r"(?i)lock|busy|journal|database|sql", l)]
+                    print(json.dumps(f, indent=1))
+                    print("journal lines:\n" + "\n".join(locked[-30:]))
+                    user("systemctl --user stop holder", check=False)
+                    assert any("database is locked" in l for l in locked), "nextcloudcmd's words for a held journal changed: update engine/log/fail.rs"
+                    if f["state"] == "error":
+                        assert f["error"] == "other_client", f
+                    user(f"{NC} sync ~/Documents")
+                    until("back", idle)
+
                 with subtest("progress while a long run goes"):
                     many = "/var/lib/nextcloud/data/alice/files/Documents/Many"
                     user("systemd-run --user --unit=sampler sh -c " + shlex.quote(
@@ -294,7 +376,7 @@ in
                     time.sleep(5)
                     s = status()
                     assert s["state"] == "signin", s
-                    notes = notifications()
+                    notes = [n for n in notifications() if "sign in" in n]
                     print(notes)
                     assert len(notes) == 1, notes
                     nothing_opened()
