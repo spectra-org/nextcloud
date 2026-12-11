@@ -23,6 +23,8 @@ pub struct Data {
     pub files: BTreeMap<String, u64>,
     /// Server folders (paths from `/`) besides the root.
     pub dirs: std::collections::BTreeSet<String>,
+    /// Remote path → size in bytes (a folder's `oc:size` sums its files').
+    pub sizes: BTreeMap<String, u64>,
     /// (id, path, share_type, with, token, permissions, expiration, password)
     pub shares: Vec<Value>,
     pub next_share: u64,
@@ -172,6 +174,10 @@ impl Fake {
 
     pub fn file(&self, path: &str, id: u64) {
         self.data.lock().unwrap().files.insert(path.into(), id);
+    }
+
+    pub fn sized(&self, path: &str, bytes: u64) {
+        self.data.lock().unwrap().sizes.insert(path.into(), bytes);
     }
 
     pub fn dir(&self, path: &str) {

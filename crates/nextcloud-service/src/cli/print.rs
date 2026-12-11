@@ -55,6 +55,16 @@ fn folder(f: &FolderState) -> String {
     if let Some(w) = &f.warning {
         s += &format!("\n    warning: {} [{}]", w.reason, w.kind);
     }
+    for d in &f.skipped_folders {
+        s += &if d.source == "config" {
+            format!("\n    not synced: {}/ (skip in nextcloud.toml)", d.path)
+        } else {
+            format!(
+                "\n    not synced: {}/ (spectra-nextcloud unskip {} '{}')",
+                d.path, f.name, d.path
+            )
+        };
+    }
     for file in &f.skipped {
         s += &format!(
             "\n    skipped here: {file} (spectra-nextcloud unskip {} '{file}')",
@@ -97,6 +107,7 @@ pub fn folders_text(s: &NextcloudState) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use spectra_nextcloud_core::model::SkippedFolder;
 
     #[test]
     fn a_failed_folder_says_why_and_what_to_do() {
@@ -114,6 +125,16 @@ mod tests {
                 file: Some("games/a.vx2".into()),
                 hint: Some("occ files:scan alice --path=\"alice/files/Documents/games\"".into()),
                 skipped: vec!["old/b.vx2".into()],
+                skipped_folders: vec![
+                    SkippedFolder {
+                        path: "Raw".into(),
+                        source: "config".into(),
+                    },
+                    SkippedFolder {
+                        path: "2025/Family".into(),
+                        source: "app".into(),
+                    },
+                ],
                 conflicts: vec!["newconf (conflicted copy 2026-12-11 080210).cfg".into()],
                 ..Default::default()
             }],
@@ -127,6 +148,8 @@ mod tests {
              The server's admin can repair it: occ files:scan alice --path=\"alice/files/Documents/games\"\n    \
              spectra-nextcloud skip Documents 'games/a.vx2' leaves it out here\n    \
              spectra-nextcloud log Documents shows the last run\n    \
+             not synced: Raw/ (skip in nextcloud.toml)\n    \
+             not synced: 2025/Family/ (spectra-nextcloud unskip Documents '2025/Family')\n    \
              skipped here: old/b.vx2 (spectra-nextcloud unskip Documents 'old/b.vx2')\n"
         );
         // An older service without a reason: the kind's words.

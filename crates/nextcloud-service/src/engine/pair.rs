@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use spectra_nextcloud_core::model::{FolderState, PairState, Progress};
+use spectra_nextcloud_core::model::{FolderState, PairState, Progress, SkippedFolder};
 use spectra_rt::JoinHandle;
 use spectra_rt::time::Instant;
 
@@ -22,30 +22,66 @@ pub struct PairCfg {
     pub skip: Vec<String>,
     /// Files skipped here (the app's state), relative to the pair.
     pub skipped: Vec<String>,
+    /// Subfolders skipped here, relative to the pair.
+    pub skipped_folders: Vec<String>,
+    /// Of those, the ones whose local copy goes to the trash before the
+    /// next run.
+    pub trash: Vec<String>,
     /// `config` or `app`.
     pub source: &'static str,
     pub paused: bool,
 }
 
 impl PairCfg {
-    /// The selective-sync list nextcloudcmd takes: folders relative to the
-    /// pair, each ending in `/`.
-    pub fn unsynced(&self) -> Vec<String> {
-        let base = self.remote.trim_end_matches('/');
+    /// The config's `skip`, relative to the pair.
+    pub fn config_skips(&self) -> Vec<String> {
         self.skip
             .iter()
-            .filter_map(|s| {
-                let s = s.trim();
-                let rel = if s == base {
-                    ""
-                } else {
-                    s.strip_prefix(&format!("{base}/")).unwrap_or(s)
-                };
-                let rel = rel.trim_matches('/');
-                (!rel.is_empty()).then(|| format!("{rel}/"))
+            .filter_map(|s| relative(&self.remote, s))
+            .collect()
+    }
+
+    /// The selective-sync list nextcloudcmd takes: folders relative to the
+    /// pair, each ending in `/` (the config's, then the ones skipped here).
+    pub fn unsynced(&self) -> Vec<String> {
+        let mut l = self.config_skips();
+        for f in &self.skipped_folders {
+            if !l.contains(f) {
+                l.push(f.clone());
+            }
+        }
+        l.into_iter().map(|f| format!("{f}/")).collect()
+    }
+
+    /// Every skipped folder with where it was set.
+    pub fn skipped_view(&self) -> Vec<SkippedFolder> {
+        let cfg = self.config_skips();
+        let app = self.skipped_folders.iter().filter(|f| !cfg.contains(f));
+        cfg.iter()
+            .map(|p| (p, "config"))
+            .chain(app.map(|p| (p, "app")))
+            .map(|(p, s)| SkippedFolder {
+                path: p.clone(),
+                source: s.into(),
             })
             .collect()
     }
+}
+
+/// A folder of the pair at `remote`, relative to it: `p` is relative
+/// already, or a server path inside it; `None` for the pair itself.
+pub fn relative(remote: &str, p: &str) -> Option<String> {
+    let base = remote.trim_end_matches('/');
+    let s = p.trim();
+    let rel = if s == base || (base.is_empty() && s == "/") {
+        ""
+    } else if base.is_empty() {
+        s
+    } else {
+        s.strip_prefix(&format!("{base}/")).unwrap_or(s)
+    };
+    let rel = rel.trim_matches('/');
+    (!rel.is_empty()).then(|| rel.to_string())
 }
 
 pub struct Pair {
@@ -156,6 +192,7 @@ impl Pair {
             file: self.file.clone(),
             hint: self.hint.clone(),
             skipped: self.cfg.skipped.clone(),
+            skipped_folders: self.cfg.skipped_view(),
             failures: self.failures,
             progress: self.progress.clone(),
             warning: self.warning.clone().filter(|_| self.running.is_some()),
@@ -180,9 +217,24 @@ mod tests {
             remote: "/Photos".into(),
             skip: vec!["/Photos/Raw".into(), "Old/2019".into(), "/Photos".into()],
             skipped: vec![],
+            skipped_folders: vec!["Old/2019".into(), "Wallpapers".into()],
+            trash: vec![],
             source: "config",
             paused: false,
         };
-        assert_eq!(c.unsynced(), ["Raw/", "Old/2019/"]);
+        assert_eq!(c.unsynced(), ["Raw/", "Old/2019/", "Wallpapers/"]);
+        let v = c.skipped_view();
+        assert_eq!(
+            v.iter()
+                .map(|s| (s.path.as_str(), s.source.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("Raw", "config"),
+                ("Old/2019", "config"),
+                ("Wallpapers", "app")
+            ]
+        );
+        assert_eq!(relative("/", "/Photos/x/"), Some("Photos/x".into()));
+        assert_eq!(relative("/Photos", "/Photos"), None);
     }
 }

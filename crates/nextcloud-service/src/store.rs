@@ -1,7 +1,7 @@
 //! The app's own state, `<state>/spectra/nextcloud/state.json`: folder
-//! pairs added here ("Sync this folder…") and pauses set here (they win
-//! over the config's `paused` until changed again). Pairs from the config
-//! are never written here.
+//! pairs added here ("Sync this folder…"), pauses set here (they win
+//! over the config's `paused` until changed again), files and folders
+//! skipped here. Pairs from the config are never written here.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -32,6 +32,14 @@ pub struct State {
     /// Pair id → files skipped here (the server could not deliver them).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub skipped: BTreeMap<String, BTreeSet<String>>,
+    /// Pair id → subfolders skipped here ("Choose what to sync"), relative
+    /// to the pair; merged with the config's `skip`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub skipped_folders: BTreeMap<String, BTreeSet<String>>,
+    /// Pair id → skipped folders whose local copy goes to the trash before
+    /// the next run (cleared after a good one).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub to_trash: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Default for State {
@@ -41,6 +49,8 @@ impl Default for State {
             folders: Vec::new(),
             paused: BTreeMap::new(),
             skipped: BTreeMap::new(),
+            skipped_folders: BTreeMap::new(),
+            to_trash: BTreeMap::new(),
         }
     }
 }
@@ -85,11 +95,16 @@ pub fn pairs(cfg: &Config, st: &State, home: &Path) -> Vec<PairCfg> {
             eprintln!("nextcloud: {id} overlaps another folder pair; left out");
             return;
         }
-        let skipped = st
-            .skipped
-            .get(&id)
-            .map(|s| s.iter().cloned().collect())
-            .unwrap_or_default();
+        let list = |m: &BTreeMap<String, BTreeSet<String>>| -> Vec<String> {
+            m.get(&id)
+                .map(|s| s.iter().cloned().collect())
+                .unwrap_or_default()
+        };
+        let (skipped, skipped_folders, trash) = (
+            list(&st.skipped),
+            list(&st.skipped_folders),
+            list(&st.to_trash),
+        );
         out.push(PairCfg {
             paused: st.paused.get(&id).copied().unwrap_or(paused),
             id,
@@ -98,6 +113,8 @@ pub fn pairs(cfg: &Config, st: &State, home: &Path) -> Vec<PairCfg> {
             remote: crate::nc::norm(remote),
             skip: skip.to_vec(),
             skipped,
+            skipped_folders,
+            trash,
             source,
         });
     };
@@ -123,6 +140,41 @@ pub fn skip_file(dir: &Path, id: &str, rel: &str, on: bool) -> std::io::Result<(
         }
         if set.is_empty() {
             s.skipped.remove(id);
+        }
+    })
+}
+
+fn set_in(m: &mut BTreeMap<String, BTreeSet<String>>, id: &str, rel: &str, on: bool) {
+    let set = m.entry(id.to_string()).or_default();
+    if on {
+        set.insert(rel.to_string());
+    } else {
+        set.remove(rel);
+    }
+    if set.is_empty() {
+        m.remove(id);
+    }
+}
+
+/// Skips (`on`: its local copy goes to the trash before the next run) or
+/// un-skips a subfolder of a pair here. Answers whether it changed.
+pub fn skip_folder(dir: &Path, id: &str, rel: &str, on: bool) -> std::io::Result<bool> {
+    edit(dir, |s| {
+        let had = s.skipped_folders.get(id).is_some_and(|f| f.contains(rel));
+        set_in(&mut s.skipped_folders, id, rel, on);
+        if on != had {
+            set_in(&mut s.to_trash, id, rel, on);
+        }
+        had != on
+    })
+}
+
+/// The local copies of these skipped folders are in the trash (a good run
+/// applied the skip).
+pub fn trashed(dir: &Path, id: &str, rels: &[String]) -> std::io::Result<()> {
+    edit(dir, |s| {
+        for r in rels {
+            set_in(&mut s.to_trash, id, r, false);
         }
     })
 }
@@ -172,6 +224,8 @@ pub fn remove_folder(dir: &Path, home: &Path, id: &str) -> Result<(), &'static s
         if found {
             s.paused.remove(id);
             s.skipped.remove(id);
+            s.skipped_folders.remove(id);
+            s.to_trash.remove(id);
         }
         found
     })
@@ -214,5 +268,33 @@ mod tests {
         assert_eq!(remove_folder(dir, home, "/h/Documents"), Err("in_config"));
         remove_folder(dir, home, &id).unwrap();
         assert_eq!(pairs(&cfg, &load(dir), home).len(), 1);
+    }
+
+    #[test]
+    fn skipped_folders_wait_for_the_trash_once() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path();
+        let home = Path::new("/h");
+        let cfg = parse_nextcloud_toml(
+            "[[sync.folders]]\nlocal = \"~/Pictures\"\nremote = \"/Photos\"\nskip = [\"/Photos/Raw\"]\n",
+        )
+        .unwrap();
+        let id = "/h/Pictures";
+        assert!(skip_folder(dir, id, "2025/Family", true).unwrap());
+        assert!(!skip_folder(dir, id, "2025/Family", true).unwrap());
+        let p = &pairs(&cfg, &load(dir), home)[0];
+        assert_eq!(p.skipped_folders, ["2025/Family"]);
+        assert_eq!(p.trash, ["2025/Family"]);
+        assert_eq!(p.unsynced(), ["Raw/", "2025/Family/"]);
+        trashed(dir, id, &["2025/Family".into()]).unwrap();
+        let p = &pairs(&cfg, &load(dir), home)[0];
+        assert!(p.trash.is_empty());
+        assert_eq!(p.skipped_folders, ["2025/Family"]);
+        // Un-skipped before its run: nothing goes to the trash.
+        skip_folder(dir, id, "Old", true).unwrap();
+        skip_folder(dir, id, "Old", false).unwrap();
+        let s = load(dir);
+        assert!(s.to_trash.is_empty());
+        assert_eq!(s.skipped_folders[id].len(), 1);
     }
 }

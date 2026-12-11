@@ -14,6 +14,7 @@ pub mod pair;
 mod run;
 pub use run::log_path;
 pub mod scan;
+pub mod skip;
 pub mod watch;
 
 use std::collections::BTreeMap;
@@ -86,6 +87,8 @@ pub enum Msg {
         generation: u64,
         result: std::io::Result<Outcome>,
         failed: Vec<String>,
+        /// Skipped folders this run linked into the trash first.
+        trashed: Vec<String>,
     },
     Checked {
         id: String,
@@ -101,6 +104,8 @@ pub enum Msg {
 
 /// Skips a file of a pair (pair id, file relative to it).
 pub type SkipFile = Box<dyn Fn(&str, &str) + Send + Sync>;
+/// Skipped folders whose local copy is in the trash (pair id, folders).
+pub type Trashed = Box<dyn Fn(&str, Vec<String>) + Send + Sync>;
 
 pub struct Ctx {
     pub engine: Arc<dyn Engine>,
@@ -112,6 +117,11 @@ pub struct Ctx {
     /// Skip this file of this pair from now on (pair id, file relative to
     /// it): the server could not deliver it twice in a row.
     pub skip: SkipFile,
+    /// The home trash (`$XDG_DATA_HOME/Trash`).
+    pub trash: PathBuf,
+    /// A good run applied these folders' skip: their local copy is in the
+    /// trash, not to be put there again.
+    pub trashed: Trashed,
 }
 
 #[derive(Clone)]
@@ -263,7 +273,8 @@ impl Actor {
                 generation,
                 result,
                 failed,
-            } => self.finished(&id, generation, result, failed),
+                trashed,
+            } => self.finished(&id, generation, result, failed, trashed),
             Msg::Checked { id, result } => self.checked(&id, result),
             Msg::Scanned { id, conflicts } => {
                 if let Some(p) = self.pairs.get_mut(&id) {
@@ -298,9 +309,8 @@ impl Actor {
                         p.stop();
                     }
                     // A new skip list takes effect on a run.
-                    if !cfg.paused
-                        && (p.cfg.paused || cfg.skip != p.cfg.skip || cfg.skipped != p.cfg.skipped)
-                    {
+                    let list = run::unsynced_list;
+                    if !cfg.paused && (p.cfg.paused || list(cfg) != list(&p.cfg)) {
                         p.due = Some(now);
                     }
                     p.cfg = cfg.clone();

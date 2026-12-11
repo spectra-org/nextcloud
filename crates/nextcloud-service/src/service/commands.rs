@@ -94,6 +94,18 @@ pub async fn run(hub: &Hub, m: ClientMsg) -> Vec<ServerMsg> {
         }
         ClientMsg::SkipFile { folder, path, .. } => done(seq, skip(hub, &folder, &path, true)),
         ClientMsg::UnskipFile { folder, path, .. } => done(seq, skip(hub, &folder, &path, false)),
+        ClientMsg::SkipFolder { folder, path, .. } => {
+            done(seq, super::skip::set(hub, &folder, &path, true))
+        }
+        ClientMsg::UnskipFolder { folder, path, .. } => {
+            done(seq, super::skip::set(hub, &folder, &path, false))
+        }
+        ClientMsg::SkipPreview { folder, path, .. } => {
+            match super::skip::preview(hub, seq, folder, path).await {
+                Ok(m) => vec![m],
+                Err(e) => done(seq, Err(e)),
+            }
+        }
         ClientMsg::Log { folder, .. } => match ids(hub, &Some(folder.clone())) {
             Ok(_) => vec![ServerMsg::Log {
                 seq,

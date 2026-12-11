@@ -187,11 +187,16 @@ pub async fn run(hub: &Hub, m: ClientMsg) -> Res<Vec<ServerMsg>> {
             }])
         }
         ClientMsg::Subfolders { remote, .. } => {
-            let names = dav::subfolders(&nc, &remote).await.map_err(kind)?;
+            let (names, sizes) = dav::subfolders(&nc, &remote)
+                .await
+                .map_err(kind)?
+                .into_iter()
+                .unzip();
             Ok(vec![ServerMsg::Subfolders {
                 seq,
                 remote: norm(&remote),
                 names,
+                sizes,
             }])
         }
         _ => Err("unknown".into()),

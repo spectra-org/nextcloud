@@ -150,12 +150,14 @@ pub async fn run(cmd: &str, args: &[String]) -> anyhow::Result<()> {
             return Ok(());
         }
         "skip" | "unskip" => {
-            let folder = folder(args.first(), &state)?.context("skip <folder> <file>")?;
-            let path = args.get(1).context("skip <folder> <file>")?.clone();
-            if cmd == "skip" {
-                ClientMsg::SkipFile { seq, folder, path }
-            } else {
-                ClientMsg::UnskipFile { seq, folder, path }
+            let folder = folder(args.first(), &state)?.context("skip <folder> <path>")?;
+            let path = args.get(1).context("skip <folder> <path>")?.clone();
+            let is_dir = is_folder(&mut link, &state, &folder, &path, cmd == "skip").await;
+            match (cmd == "skip", is_dir) {
+                (true, true) => ClientMsg::SkipFolder { seq, folder, path },
+                (false, true) => ClientMsg::UnskipFolder { seq, folder, path },
+                (true, false) => ClientMsg::SkipFile { seq, folder, path },
+                (false, false) => ClientMsg::UnskipFile { seq, folder, path },
             }
         }
         "logout" => ClientMsg::AccountLogout {
@@ -166,6 +168,39 @@ pub async fn run(cmd: &str, args: &[String]) -> anyhow::Result<()> {
         _ => bail!("unknown command {cmd} (spectra-nextcloud help)"),
     };
     command(&mut link, msg).await
+}
+
+/// Whether `skip`/`unskip` names a folder: one skipped already, a folder
+/// here, or (to skip) one the server lists; else a file.
+async fn is_folder(link: &mut Link, s: &NextcloudState, id: &str, path: &str, skip: bool) -> bool {
+    let Some(f) = s.folders.iter().find(|f| f.id == id) else {
+        return false;
+    };
+    let Some(rel) = crate::engine::pair::relative(&f.remote, path) else {
+        return false;
+    };
+    if f.skipped_folders.iter().any(|d| d.path == rel) {
+        return true;
+    }
+    if !skip {
+        return false;
+    }
+    if std::path::Path::new(id).join(&rel).is_dir() {
+        return true;
+    }
+    let (parent, name) = rel.rsplit_once('/').unwrap_or(("", &rel));
+    let remote = format!("{}/{parent}", f.remote.trim_end_matches('/'));
+    let m = ClientMsg::Subfolders { seq: 2, remote };
+    if link.send(&m).await.is_err() {
+        return false;
+    }
+    link.within(WAIT, |r: ServerMsg| match r {
+        ServerMsg::Subfolders { seq: 2, names, .. } => Some(names.iter().any(|n| n == name)),
+        ServerMsg::Done { seq: 2, .. } => Some(false),
+        _ => None,
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// Login Flow v2: the service starts it, this prints the page and opens it

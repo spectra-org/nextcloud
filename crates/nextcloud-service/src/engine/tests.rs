@@ -34,6 +34,9 @@ if [ -e "{d}/conflict" ]; then
   echo theirs > "$local_dir/budget.ods"
 fi
 [ -e "{d}/log" ] && cat "{d}/log" >&2
+if [ -e "{d}/remove" ]; then
+  while read -r p; do rm -f "$local_dir/$p" 2>/dev/null || rmdir "$local_dir/$p"; done < "{d}/remove"
+fi
 [ -e "{d}/fail" ] && exit 1
 exit 0
 "#
@@ -51,7 +54,12 @@ struct Rig {
     refused: Arc<AtomicU32>,
     /// The files the engine asked to skip (pair id, file).
     skips: Arc<std::sync::Mutex<Vec<(String, String)>>>,
+    /// The folders whose local copy went to the trash (pair id, folders).
+    trashed: Arc<std::sync::Mutex<Vec<Trashed>>>,
 }
+
+/// A pair id and its folders.
+type Trashed = (String, Vec<String>);
 
 fn pair(root: &Path, paused: bool) -> PairCfg {
     PairCfg {
@@ -61,6 +69,8 @@ fn pair(root: &Path, paused: bool) -> PairCfg {
         remote: "/Documents".into(),
         skip: vec![],
         skipped: vec![],
+        skipped_folders: vec![],
+        trash: vec![],
         source: "config",
         paused,
     }
@@ -93,6 +103,8 @@ fn rig(paused: bool) -> Rig {
     let r = refused.clone();
     let skips = Arc::new(std::sync::Mutex::new(Vec::new()));
     let s = skips.clone();
+    let trashed = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let tr = trashed.clone();
     let ctx = Ctx {
         engine: Arc::new(Nextcloudcmd {
             program: fake_cmd(&t.path().join("bin")),
@@ -103,6 +115,8 @@ fn rig(paused: bool) -> Rig {
             r.fetch_add(1, Ordering::SeqCst);
         }),
         skip: Box::new(move |id, file| s.lock().unwrap().push((id.into(), file.into()))),
+        trash: t.path().join("Trash"),
+        trashed: Box::new(move |id, rels| tr.lock().unwrap().push((id.into(), rels))),
     };
     let root = t.path().join("Documents");
     let h = spawn(ctx, setup(t.path(), &fake, vec![pair(&root, paused)]));
@@ -112,6 +126,7 @@ fn rig(paused: bool) -> Rig {
         h,
         refused,
         skips,
+        trashed,
     }
 }
 
@@ -459,4 +474,56 @@ async fn a_held_journal_warns_while_syncing() {
     assert_eq!(f.error, None);
     let f = r.folder_where(|f| f.state == PairState::Idle).await;
     assert_eq!((f.warning, f.error), (None, None));
+}
+
+// A folder skipped here: its files are linked into the trash before the
+// run, the run deletes the ones the server has (nextcloudcmd's own
+// selective sync), the trash keeps those and the files new here stay.
+#[spectra_rt::test]
+async fn a_folder_skipped_here_goes_to_the_trash_as_the_run_removes_it() {
+    let r = rig(false);
+    r.folder_where(|f| f.last_sync.is_some()).await;
+    let sub = r.root().join("Family");
+    std::fs::create_dir_all(sub.join("2019")).unwrap();
+    std::fs::write(sub.join("a.jpg"), "a").unwrap();
+    std::fs::write(sub.join("2019/b.jpg"), "b").unwrap();
+    std::fs::write(sub.join("new.txt"), "only here").unwrap();
+    std::fs::write(
+        r.bin("remove"),
+        "Family/a.jpg\nFamily/2019/b.jpg\nFamily/2019\n",
+    )
+    .unwrap();
+    let mut cfg = pair(&r.root(), false);
+    cfg.skipped_folders = vec!["Family".into()];
+    cfg.trash = vec!["Family".into()];
+    r.h.send(Msg::Setup(setup(r.t.path(), &r.fake, vec![cfg])));
+    let wait = async {
+        while r.trashed.lock().unwrap().is_empty() {
+            spectra_rt::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    spectra_rt::time::timeout(Duration::from_secs(5), wait)
+        .await
+        .expect("a good run reports the folder trashed");
+    assert_eq!(last_unsynced(&r).as_deref(), Some("Family/\n"));
+    let id = r.root().display().to_string();
+    assert_eq!(
+        *r.trashed.lock().unwrap(),
+        [(id, vec!["Family".to_string()])]
+    );
+    let t = r.t.path().join("Trash");
+    assert_eq!(
+        std::fs::read_to_string(t.join("files/Family/a.jpg")).unwrap(),
+        "a"
+    );
+    assert_eq!(
+        std::fs::read_to_string(t.join("files/Family/2019/b.jpg")).unwrap(),
+        "b"
+    );
+    assert!(!t.join("files/Family/new.txt").exists());
+    assert!(t.join("info/Family.trashinfo").exists());
+    assert_eq!(
+        std::fs::read_to_string(sub.join("new.txt")).unwrap(),
+        "only here"
+    );
 }

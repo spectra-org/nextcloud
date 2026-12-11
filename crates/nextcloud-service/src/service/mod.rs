@@ -7,6 +7,7 @@ mod calls;
 mod client;
 mod commands;
 pub mod notify;
+mod skip;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -160,6 +161,7 @@ pub async fn serve(o: Opts) -> anyhow::Result<()> {
     let to_engine = etx.clone();
     let notifier = o.notifier.clone();
     let (skip_tx, skip_rx) = spectra_rt::sync::mpsc::unbounded_channel::<(String, String)>();
+    let state_dir = o.dirs.state.clone();
     let acc = account::spawn(
         account::Ctx {
             dir: o.dirs.state.clone(),
@@ -186,6 +188,13 @@ pub async fn serve(o: Opts) -> anyhow::Result<()> {
             }),
             skip: Box::new(move |id, file| {
                 let _ = skip_tx.send((id.to_string(), file.to_string()));
+            }),
+            trash: o.dirs.trash.clone(),
+            // Only the marker changes: the pairs' lists stay, no reload.
+            trashed: Box::new(move |id, rels| {
+                if let Err(e) = store::trashed(&state_dir, id, &rels) {
+                    eprintln!("nextcloud: could not save the state: {e}");
+                }
             }),
         },
         Setup {

@@ -148,19 +148,21 @@ async fn subfolders_of_a_server_folder() {
     f.dir("/Photos/Älter Kram");
     f.dir("/Photos/b");
     f.file("/Photos/a.jpg", 7);
+    f.sized("/Photos/2026/x.jpg", 3000);
+    f.sized("/Photos/2026/y.jpg", 1000);
     f.dir("/Documents");
     let n = nc(&f);
-    // Folders only, sorted without case; names decoded.
+    let names = |l: Vec<(String, u64)>| l.into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+    // Folders only, sorted without case; names decoded; sizes summed.
+    let photos = dav::subfolders(&n, "/Photos").await.unwrap();
+    assert_eq!(photos[0], ("2026".to_string(), 4000));
+    assert_eq!(names(photos), ["2026", "b", "Älter Kram"]);
     assert_eq!(
-        dav::subfolders(&n, "/Photos").await.unwrap(),
-        ["2026", "b", "Älter Kram"]
-    );
-    assert_eq!(
-        dav::subfolders(&n, "/").await.unwrap(),
+        names(dav::subfolders(&n, "/").await.unwrap()),
         ["Documents", "Photos"]
     );
     assert_eq!(
-        dav::subfolders(&n, "Photos/2026/").await.unwrap(),
+        names(dav::subfolders(&n, "Photos/2026/").await.unwrap()),
         Vec::<String>::new()
     );
     assert_eq!(dav::subfolders(&n, "/gone").await, Err(CallError::NotFound));

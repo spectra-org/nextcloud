@@ -13,7 +13,7 @@ use spectra_rt::time::Instant;
 use super::cmd::{Job, Outcome};
 use super::log::Counts;
 use super::log::fail::{self, Failure};
-use super::{Actor, Msg, scan};
+use super::{Actor, Msg, scan, skip};
 use crate::nc::{CallError, Nc, ocs};
 
 /// Progress goes out at most this often.
@@ -63,7 +63,7 @@ const NOTHING_SKIPPED: &str = "\\spectra-nothing-skipped/";
 /// it, an exact path with no pattern syntax to escape). Never empty, as it keeps the journal's old
 /// list when it gets none or an empty one (its `selectiveSyncFixup`), and
 /// an un-skipped folder would never come back.
-fn unsynced_list(cfg: &super::pair::PairCfg) -> Vec<String> {
+pub(super) fn unsynced_list(cfg: &super::pair::PairCfg) -> Vec<String> {
     let mut l = cfg.unsynced();
     l.extend(
         cfg.skipped
@@ -178,7 +178,34 @@ impl Actor {
         // journal: say so while the run waits on it.
         p.warning = fail::desktop_client_running().then(fail::other_client_warning);
         let id = id.to_string();
+        // Skipped here and not yet in the trash: linked into it first.
+        let to_trash: Vec<String> = (p.cfg.trash.iter())
+            .filter(|r| p.cfg.skipped_folders.contains(r))
+            .cloned()
+            .collect();
+        let (trash, root) = (self.ctx.trash.clone(), p.cfg.root.clone());
         p.running = Some(spectra_rt::spawn(async move {
+            let (t, r, rels) = (trash, root.clone(), to_trash.clone());
+            let staged = if to_trash.is_empty() {
+                Ok(Vec::new())
+            } else {
+                spectra_rt::spawn_blocking(move || skip::stage(&t, &r, &rels))
+                    .await
+                    .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())))
+            };
+            let staged = match staged {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = tx.send(Msg::Finished {
+                        id,
+                        generation,
+                        result: Err(e),
+                        failed: Vec::new(),
+                        trashed: Vec::new(),
+                    });
+                    return;
+                }
+            };
             let counts = Arc::new(Mutex::new((Counts::default(), Instant::now())));
             let c = counts.clone();
             let ptx = tx.clone();
@@ -203,11 +230,15 @@ impl Actor {
             });
             let result = engine.run(job, line).await;
             let failed = std::mem::take(&mut counts.lock().unwrap().0.failed);
+            if !staged.is_empty() {
+                let _ = spectra_rt::spawn_blocking(move || skip::unstage(&root, &staged)).await;
+            }
             let _ = tx.send(Msg::Finished {
                 id,
                 generation,
                 result,
                 failed,
+                trashed: to_trash,
             });
         }));
     }
@@ -218,6 +249,7 @@ impl Actor {
         generation: u64,
         result: std::io::Result<Outcome>,
         failed: Vec<String>,
+        trashed: Vec<String>,
     ) {
         let now = Instant::now();
         let sync = self.setup.sync.clone();
@@ -261,6 +293,9 @@ impl Actor {
             p.file = None;
             p.failures = 0;
             p.remote_changed = false;
+            if !trashed.is_empty() {
+                (self.ctx.trashed)(id, trashed);
+            }
             p.files.syncing.clear();
             // Changes during the run: the user's are newer than its start;
             // what the run itself wrote keeps the server's times.
@@ -289,6 +324,9 @@ impl Actor {
                 (_, Some(file)) => super::log::broken::failure(file),
                 (Err(e), None) if e.kind() == std::io::ErrorKind::NotFound => {
                     Failure::new("no_client", fail::reason_of("no_client", &local))
+                }
+                (Err(e), None) if skip::trash_failed(e).is_some() => {
+                    Failure::new("trash", skip::trash_failed(e).unwrap_or_default())
                 }
                 (Ok(o), None) => {
                     fail::classify(&o.tail, &local, &remote, fail::desktop_client_running())

@@ -61,7 +61,7 @@ fn start() -> Running {
     let home = t.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let cfg = parse_nextcloud_toml(&format!(
-        "[sync]\ndebounce_secs = 0\n[[sync.folders]]\nlocal = \"{}\"\nremote = \"/Documents\"\n",
+        "[sync]\ndebounce_secs = 0\n[[sync.folders]]\nlocal = \"{}\"\nremote = \"/Documents\"\nskip = [\"/Documents/Raw\"]\n",
         home.join("Documents").display()
     ))
     .unwrap();
@@ -144,6 +144,7 @@ async fn ask(l: &mut Link, m: ClientMsg) -> ServerMsg {
             | ServerMsg::Versions { seq, .. }
             | ServerMsg::Activity { seq, .. }
             | ServerMsg::Subfolders { seq, .. }
+            | ServerMsg::SkipPreview { seq, .. }
             | ServerMsg::File { seq, .. }
             | ServerMsg::Log { seq, .. } => *seq,
             _ => return None,
@@ -459,4 +460,74 @@ async fn a_file_skipped_here_and_back() {
     };
     ok(ask(&mut l, m).await);
     state_where(&mut l, |s| s.folders[0].skipped.is_empty()).await;
+}
+
+// "Choose what to sync": a subfolder skipped here beside the config's
+// (locked), what its local copy holds, and synced again.
+#[spectra_rt::test]
+async fn a_folder_skipped_here_and_back() {
+    let r = start();
+    let mut l = signed_in(&r).await;
+    let folder = r.docs().display().to_string();
+    let fam = r.docs().join("Family");
+    std::fs::create_dir_all(fam.join("2019")).unwrap();
+    let old = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let new = std::time::SystemTime::now() + Duration::from_secs(60);
+    for (p, t) in [("a.jpg", old), ("2019/b.jpg", old), ("new.txt", new)] {
+        let f = std::fs::File::create(fam.join(p)).unwrap();
+        f.set_len(100).unwrap();
+        f.set_modified(t).unwrap();
+    }
+    state_where(&mut l, |s| s.folders[0].last_sync.is_some()).await;
+    let m = ClientMsg::SkipPreview {
+        seq: 2,
+        folder: folder.clone(),
+        path: "/Documents/Family".into(),
+    };
+    match ask(&mut l, m).await {
+        ServerMsg::SkipPreview {
+            path,
+            files,
+            bytes,
+            only_here,
+            ..
+        } => assert_eq!(
+            (path.as_str(), files, bytes, only_here),
+            ("Family", 3, 300, 1)
+        ),
+        other => panic!("{other:?}"),
+    }
+    let m = ClientMsg::SkipFolder {
+        seq: 3,
+        folder: folder.clone(),
+        path: "Family".into(),
+    };
+    ok(ask(&mut l, m).await);
+    let s = state_where(&mut l, |s| s.folders[0].skipped_folders.len() == 2).await;
+    let v: Vec<_> = (s.folders[0].skipped_folders.iter())
+        .map(|f| (f.path.as_str(), f.source.as_str()))
+        .collect();
+    assert_eq!(v, [("Raw", "config"), ("Family", "app")]);
+    for (path, err) in [
+        ("/Other/x", "bad_path"),
+        ("../x", "bad_path"),
+        ("Raw", "in_config"),
+    ] {
+        let m = ClientMsg::UnskipFolder {
+            seq: 4,
+            folder: folder.clone(),
+            path: path.into(),
+        };
+        assert!(
+            matches!(ask(&mut l, m).await, ServerMsg::Done { error, .. } if error == err),
+            "{path}"
+        );
+    }
+    let m = ClientMsg::UnskipFolder {
+        seq: 5,
+        folder,
+        path: "Family".into(),
+    };
+    ok(ask(&mut l, m).await);
+    state_where(&mut l, |s| s.folders[0].skipped_folders.len() == 1).await;
 }

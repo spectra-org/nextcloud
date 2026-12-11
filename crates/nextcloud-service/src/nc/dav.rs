@@ -14,8 +14,8 @@ const PROPS: &str = r#"<?xml version="1.0"?>
 </d:propfind>"#;
 
 const DIR_PROPS: &str = r#"<?xml version="1.0"?>
-<d:propfind xmlns:d="DAV:">
- <d:prop><d:resourcetype/></d:prop>
+<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+ <d:prop><d:resourcetype/><oc:size/></d:prop>
 </d:propfind>"#;
 
 const VERSION_PROPS: &str = r#"<?xml version="1.0"?>
@@ -57,8 +57,9 @@ pub async fn info(nc: &Nc, remote: &str) -> Res<Info> {
     })
 }
 
-/// The folders in a server folder (names, sorted without case).
-pub async fn subfolders(nc: &Nc, remote: &str) -> Res<Vec<String>> {
+/// The folders in a server folder: names (sorted without case) and each
+/// one's whole size (`oc:size`; 0 when the server leaves it out).
+pub async fn subfolders(nc: &Nc, remote: &str) -> Res<Vec<(String, u64)>> {
     let r = nc
         .send(propfind(nc.files_url(remote), "1", DIR_PROPS))
         .await?;
@@ -71,15 +72,19 @@ pub async fn subfolders(nc: &Nc, remote: &str) -> Res<Vec<String>> {
         nc.auth.user,
         norm(remote).trim_end_matches('/')
     );
-    let mut names: Vec<String> = list
+    let mut names: Vec<(String, u64)> = list
         .iter()
         .filter(|e| e.props.contains_key("collection"))
-        .map(|e| decode(&e.href).trim_end_matches('/').to_string())
-        .filter(|h| !h.ends_with(&me))
-        .filter_map(|h| h.rsplit('/').next().map(str::to_string))
-        .filter(|n| !n.is_empty())
+        .map(|e| {
+            let h = decode(&e.href).trim_end_matches('/').to_string();
+            let size = e.prop("size").and_then(|s| s.parse().ok()).unwrap_or(0);
+            (h, size)
+        })
+        .filter(|(h, _)| !h.ends_with(&me))
+        .filter_map(|(h, s)| h.rsplit('/').next().map(|n| (n.to_string(), s)))
+        .filter(|(n, _)| !n.is_empty())
         .collect();
-    names.sort_by_key(|n| n.to_lowercase());
+    names.sort_by_key(|(n, _)| n.to_lowercase());
     Ok(names)
 }
 

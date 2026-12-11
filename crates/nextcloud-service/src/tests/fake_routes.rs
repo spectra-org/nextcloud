@@ -58,11 +58,19 @@ fn propfind_dir(f: &Fake, remote: &str) -> Out {
         let e = crate::http::encode_path(p.trim_end_matches('/'));
         format!("{base}{e}{}", if dir { "/" } else { "" })
     };
+    let size = |p: &str| -> u64 {
+        let under = format!("{}/", p.trim_end_matches('/'));
+        (d.sizes.iter())
+            .filter(|(f, _)| f.starts_with(&under) || *f == p)
+            .map(|(_, s)| s)
+            .sum()
+    };
     let entry = |p: &str, dir: bool| {
         let kind = if dir { "<d:collection/>" } else { "" };
         format!(
-            "<d:response><d:href>{}</d:href><d:propstat><d:prop><d:resourcetype>{kind}</d:resourcetype></d:prop></d:propstat></d:response>",
-            href(p, dir)
+            "<d:response><d:href>{}</d:href><d:propstat><d:prop><d:resourcetype>{kind}</d:resourcetype><oc:size>{}</oc:size></d:prop></d:propstat></d:response>",
+            href(p, dir),
+            size(p)
         )
     };
     let parent = remote.trim_end_matches('/');
@@ -72,7 +80,7 @@ fn propfind_dir(f: &Fake, remote: &str) -> Out {
             .is_some_and(|r| !r.is_empty() && !r.contains('/'))
     };
     let mut body = format!(
-        r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">{}"#,
+        r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">{}"#,
         entry(remote, true)
     );
     for p in d.dirs.iter().filter(child) {
