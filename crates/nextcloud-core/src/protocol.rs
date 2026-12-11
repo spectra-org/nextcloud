@@ -260,6 +260,31 @@ pub enum ClientMsg {
         folder: String,
         path: String,
     },
+    /// "Choose what to sync": a subfolder of a pair (`path` relative to
+    /// its server folder, or a server path inside it) stops syncing. Its
+    /// local files go to the home trash on the next run (files changed or
+    /// new here stay in place, not synced); the server keeps it.
+    SkipFolder {
+        #[serde(default)]
+        seq: u64,
+        folder: String,
+        path: String,
+    },
+    /// Syncs a folder skipped here again (downloaded on the next run); a
+    /// config one: `in_config`.
+    UnskipFolder {
+        #[serde(default)]
+        seq: u64,
+        folder: String,
+        path: String,
+    },
+    /// What skipping a folder would do here: `skip_preview`.
+    SkipPreview {
+        #[serde(default)]
+        seq: u64,
+        folder: String,
+        path: String,
+    },
     /// A folder pair's last run, as nextcloudcmd logged it (the window's
     /// "Show log", `spectra-nextcloud log`): `log`. Read here only, never
     /// sent anywhere else.
@@ -366,11 +391,26 @@ pub enum ServerMsg {
         available: bool,
         items: Vec<Activity>,
     },
-    /// The folders in `remote` (names, sorted without case).
+    /// The folders in `remote` (names, sorted without case) and each
+    /// one's whole size on the server in bytes (`sizes[i]` is `names[i]`'s;
+    /// empty from an older service).
     Subfolders {
         seq: u64,
         remote: String,
         names: Vec<String>,
+        #[serde(default)]
+        sizes: Vec<u64>,
+    },
+    /// A folder's local copy: its files and bytes, and how many of them
+    /// changed or appeared here since the last good run (`only_here`: they
+    /// stay in the folder when it is skipped).
+    SkipPreview {
+        seq: u64,
+        folder: String,
+        path: String,
+        files: u32,
+        bytes: u64,
+        only_here: u32,
     },
     /// A folder pair's last run: its log's last lines (at most
     /// [`LOG_LINES`]; none when it has not run yet).
@@ -418,6 +458,9 @@ impl ClientMsg {
             | Self::Log { seq, .. }
             | Self::SkipFile { seq, .. }
             | Self::UnskipFile { seq, .. }
+            | Self::SkipFolder { seq, .. }
+            | Self::UnskipFolder { seq, .. }
+            | Self::SkipPreview { seq, .. }
             | Self::Subfolders { seq, .. }
             | Self::BrowseUrl { seq }
             | Self::AccountAdd { seq, .. }

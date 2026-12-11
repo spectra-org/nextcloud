@@ -64,6 +64,16 @@ pub struct Progress {
     pub files_total: Option<u32>,
 }
 
+/// A subfolder of a pair that doesn't sync.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkippedFolder {
+    /// Relative to the pair (`2025/Family`).
+    pub path: String,
+    /// `config` (nextcloud.toml's `skip`) or `app` (skipped here).
+    pub source: String,
+}
+
 /// One folder pair.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -103,6 +113,11 @@ pub struct FolderState {
     /// the pair; `unskip_file` brings one back.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<String>,
+    /// Subfolders that don't sync ("Choose what to sync"), relative to the
+    /// pair: the config's `skip` (`source` `config`, locked) and the ones
+    /// skipped here (`app`; `unskip_folder` brings one back).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped_folders: Vec<SkippedFolder>,
     /// Failed runs in a row (0 after a good one).
     #[serde(skip_serializing_if = "is_zero")]
     pub failures: u32,

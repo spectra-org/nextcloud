@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::{FolderState, PairState, PathState};
+use crate::model::{FolderState, PairState, PathState, SkippedFolder};
 
 fn read(s: &str) -> ClientMsg {
     serde_json::from_str(s).unwrap()
@@ -148,9 +148,69 @@ fn subfolders_on_the_wire() {
         seq: 6,
         remote: "/Photos".into(),
         names: vec!["2025".into(), "2026".into()],
+        sizes: vec![38_100, 12_900],
     };
     assert_eq!(
         serde_json::to_string(&a).unwrap(),
-        r#"{"type":"subfolders","seq":6,"remote":"/Photos","names":["2025","2026"]}"#
+        r#"{"type":"subfolders","seq":6,"remote":"/Photos","names":["2025","2026"],"sizes":[38100,12900]}"#
     );
+    // An older service's answer, without sizes.
+    let old: ServerMsg = serde_json::from_str(
+        r#"{"type":"subfolders","seq":6,"remote":"/Photos","names":["2025"]}"#,
+    )
+    .unwrap();
+    assert!(matches!(old, ServerMsg::Subfolders { sizes, .. } if sizes.is_empty()));
+}
+
+#[test]
+fn skipped_folders_on_the_wire() {
+    let m = read(r#"{"type":"skip_folder","seq":7,"folder":"/h/Pictures","path":"2025/Family"}"#);
+    assert_eq!(
+        m,
+        ClientMsg::SkipFolder {
+            seq: 7,
+            folder: "/h/Pictures".into(),
+            path: "2025/Family".into()
+        }
+    );
+    assert_eq!(m.seq(), 7);
+    let u = read(r#"{"type":"unskip_folder","seq":8,"folder":"/h/Pictures","path":"/Photos/W"}"#);
+    assert_eq!(u.seq(), 8);
+    let p = read(r#"{"type":"skip_preview","seq":9,"folder":"/h/Pictures","path":"Raw"}"#);
+    assert_eq!(p.seq(), 9);
+    let a = ServerMsg::SkipPreview {
+        seq: 9,
+        folder: "/h/Pictures".into(),
+        path: "Raw".into(),
+        files: 12,
+        bytes: 4096,
+        only_here: 3,
+    };
+    assert_eq!(
+        serde_json::to_string(&a).unwrap(),
+        r#"{"type":"skip_preview","seq":9,"folder":"/h/Pictures","path":"Raw","files":12,"bytes":4096,"only_here":3}"#
+    );
+    let f = FolderState {
+        skipped_folders: vec![
+            SkippedFolder {
+                path: "Raw".into(),
+                source: "config".into(),
+            },
+            SkippedFolder {
+                path: "W".into(),
+                source: "app".into(),
+            },
+        ],
+        ..Default::default()
+    };
+    let j = serde_json::to_string(&f).unwrap();
+    assert!(
+        j.contains(
+            r#""skipped_folders":[{"path":"Raw","source":"config"},{"path":"W","source":"app"}]"#
+        ),
+        "{j}"
+    );
+    // None skipped: left out.
+    let none = serde_json::to_string(&FolderState::default()).unwrap();
+    assert!(!none.contains("skipped_folders"));
 }
