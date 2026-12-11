@@ -132,6 +132,61 @@ ShellRoot {
             pending: 3
         }
     ]
+    // The owner's laptop after the switch from the desktop client: one file
+    // the server can't deliver (and conflicts), the client still running,
+    // a refused sign-in, an unknown failure.
+    readonly property var failed: [
+        {
+            id: "/home/alice/Documents",
+            name: "Documents",
+            local: "~/Documents",
+            remote: "/Documents",
+            source: "config",
+            state: "error",
+            error: "server_file_broken",
+            reason: "The server can't deliver one file: Pertam-12345d60133.vx2 (it may be missing on the server)",
+            file: "games/space-engineers/default/Saves/Star System/Backup/2026-05-04 184209/Pertam-12345d60133.vx2",
+            hint: "occ files:scan alice --path=\"alice/files/Documents/games/space-engineers/default/Saves/Star System/Backup/2026-05-04 184209\"",
+            failures: 1,
+            conflicts: ["newconf (conflicted copy 2026-12-11 080210).cfg", "security/recovery-keys/github (conflicted copy 2026-12-11 080210).txt"],
+            skipped: ["games/old/broken.vx2"]
+        },
+        {
+            id: "/home/alice/Notes",
+            name: "Notes",
+            local: "~/Notes",
+            remote: "/Notes",
+            source: "config",
+            state: "error",
+            error: "other_client",
+            reason: "Another sync client is using this folder. Quit the Nextcloud desktop client, then Try again",
+            failures: 3
+        },
+        {
+            id: "/home/alice/Music",
+            name: "Music",
+            local: "~/Music",
+            remote: "/Music",
+            source: "config",
+            state: "error",
+            error: "signin",
+            reason: "The server refused the sign-in: sign in again",
+            failures: 1
+        },
+        {
+            id: "/home/alice/Videos",
+            name: "Videos",
+            local: "~/Videos",
+            remote: "/Videos",
+            source: "config",
+            state: "error",
+            error: "failed",
+            reason: "Unexpected reply from the sync engine",
+            failures: 1
+        }
+    ]
+    readonly property var docsLog: ["12-11 08:02:10:101 [ info nextcloud.sync.engine ]:\t#### Discovery end ####", "12-11 08:02:11:512 [ warning nextcloud.sync.networkjob ]:\tServer replied \"503 Service Unavailable\" to \"GET https://cloud.example.org/remote.php/dav/files/alice/Documents/games/…/Pertam-12345d60133.vx2\"", "12-11 08:02:11:530 [ warning nextcloud.sync.propagator ]:\tCould not complete propagation of \"games/…/Pertam-12345d60133.vx2\" with status OCC::SyncFileItem::FatalError and error: \"Could not open file: … file doesn't seem to exist\""]
+
     function signedIn(signin) {
         return {
             state: "conflict",
@@ -318,6 +373,48 @@ ShellRoot {
                 log("added sent=" + JSON.stringify(Nextcloud.sent.filter(m => m.type === "add_folder")) + " form=" + (root.find(content, "nextcloudAddFolder") !== null));
                 break;
             case 34:
+                // Failed folders: each says why and offers what fits.
+                Nextcloud.sent = [];
+                Nextcloud.fake = Object.assign(root.signedIn(null), {
+                    state: "error",
+                    folders: root.failed
+                });
+                Nextcloud.fakeLogs = {
+                    "/home/alice/Documents": root.docsLog
+                };
+                break;
+            case 35:
+                {
+                    log("failed lines " + JSON.stringify(root.failed.map(f => Nextcloud.folderLine(f).text)));
+                    log("failed actions " + JSON.stringify(root.failed.map(f => Nextcloud.failActions(f).map(a => a.id))));
+                    const docs = root.find(content, "nextcloudRow:Documents");
+                    log("documents row actions=" + (root.find(docs, "nextcloudActions")?.visible ?? false) + " unskip=" + (root.find(docs, "nextcloudUnskip") !== null));
+                    shot("folders-failed");
+                    break;
+                }
+            case 36:
+                {
+                    const docs = root.find(content, "nextcloudRow:Documents");
+                    root.find(docs, "nextcloudAction:retry").clicked();
+                    root.find(docs, "nextcloudAction:skip").clicked();
+                    root.find(docs, "nextcloudUnskip").clicked();
+                    root.find(root.find(content, "nextcloudRow:Notes"), "nextcloudAction:pause").clicked();
+                    log("pressed sent=" + JSON.stringify(Nextcloud.sent));
+                    root.find(docs, "nextcloudAction:log").clicked();
+                    break;
+                }
+            case 37:
+                {
+                    const v = root.find(content, "nextcloudLog");
+                    log("log open=" + (v !== null) + " lines=" + (v?.lines.length ?? 0) + " focus=" + (v?.activeFocus ?? false) + " list=" + (root.find(content, "nextcloudRow:Documents")?.visible ?? false));
+                    shot("folders-log");
+                    v.closed();
+                    break;
+                }
+            case 38:
+                log("log closed=" + (root.find(content, "nextcloudLog") === null) + " sent=" + JSON.stringify(Nextcloud.sent.filter(m => m.type === "log")));
+                break;
+            case 40:
                 Qt.quit();
                 break;
             }

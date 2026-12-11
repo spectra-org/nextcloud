@@ -11,6 +11,8 @@ import "../accounts/accounts.js" as Accounts
 //   folders, account, overall ("idle", "syncing", … "signin"), signedIn
 //   syncNow(id?), pause(id?), resume(id?), removeFolder(id)
 //   addFolder(remote, local, cb(error)), subfolders(remote, cb(names, error))
+//   reason(f), failActions(f), skipFile(id, path), unskipFile(id, path),
+//   log(id, cb(lines, error))
 //   norm(remote), pairOf(remote): the pair syncing that server folder;
 //   pairOver(remote): one it would overlap
 //   folderLine(f) {text, tone}, stateGlyph(state) {icon, tone}
@@ -21,6 +23,8 @@ Singleton {
     property var fake: null
     // A probe's server folders: path -> names (`subfolders` answers from it).
     property var fakeTree: ({})
+    // A probe's run logs: folder id -> lines (`log` answers from it).
+    property var fakeLogs: ({})
     property var sent: []
     readonly property bool live: fake === null
     readonly property var info: fake ?? NextcloudLink.info ?? ({})
@@ -174,14 +178,95 @@ Singleton {
             tone: "quiet"
         };
     }
+    // A kind's words when the service sent no `reason` (an older one).
     function errorText(kind: string): string {
         return ({
-                offline: "The server can't be reached; tried again by itself",
-                failed: "The last sync failed",
-                no_space: "No space left",
-                no_client: "nextcloudcmd is missing (the package's PATH)",
-                local_missing: "The local folder is missing"
-            })[kind] ?? (kind !== "" ? kind : "Error");
+                offline: "Can't reach the server; trying again by itself",
+                signin: "The server refused the sign-in: sign in again",
+                no_space: "Your Nextcloud storage is full",
+                disk_full: "This computer's disk is full",
+                other_client: "Another sync client is using this folder. Quit the Nextcloud desktop client, then Try again",
+                server_file_broken: "The server can't deliver one file (it may be missing on the server)",
+                local_access: "Can't write to the local folder (permission denied)",
+                local_missing: "The local folder is missing",
+                server: "The server had an error; it may be busy or updating",
+                tls: "The server's certificate isn't trusted",
+                no_client: "nextcloudcmd is missing (it comes with spectra-nextcloud)",
+                failed: "The sync failed (Show log has the details)"
+            })[kind] ?? (kind !== "" ? kind : "The sync failed");
+    }
+    // A failed folder's reason, in one line.
+    function reason(f: var): string {
+        return f?.reason ?? errorText(f?.error ?? "");
+    }
+    // A failed folder's actions, in order: {id, icon, text}. "retry" (a
+    // sync now of it) and "log" always; "signin" for a refused sign-in;
+    // "skip" for a file the server can't deliver; "pause" once it keeps
+    // failing (3 runs in a row). The desktop client is never stopped from
+    // here: its reason says to quit it.
+    function failActions(f: var): var {
+        if (!f || f.paused || f.state !== "error")
+            return [];
+        const a = [
+            {
+                id: "retry",
+                icon: "sync",
+                text: "Try again"
+            },
+            {
+                id: "log",
+                icon: "description",
+                text: "Show log"
+            }
+        ];
+        if (f.error === "signin")
+            a.push({
+                id: "signin",
+                icon: "login",
+                text: "Sign in"
+            });
+        if (f.error === "server_file_broken" && (f.file ?? "") !== "")
+            a.push({
+                id: "skip",
+                icon: "block",
+                text: "Skip this file"
+            });
+        if ((f.failures ?? 0) >= 3)
+            a.push({
+                id: "pause",
+                icon: "pause",
+                text: "Pause"
+            });
+        return a;
+    }
+    function skipFile(id: string, path: string): void {
+        request("skip_file", {
+            folder: id,
+            path: path
+        }, null);
+    }
+    function unskipFile(id: string, path: string): void {
+        request("unskip_file", {
+            folder: id,
+            path: path
+        }, null);
+    }
+    // The folder's last run log: cb(lines, error). Shown in the window
+    // only; never sent anywhere.
+    function log(id: string, cb: var): void {
+        if (!live) {
+            sent = sent.concat([
+                {
+                    type: "log",
+                    folder: id
+                }
+            ]);
+            cb(fakeLogs[id] ?? [], "");
+            return;
+        }
+        NextcloudLink.request("log", {
+            folder: id
+        }, r => cb(r.ok ? (r.msg?.lines ?? []) : [], r.error));
     }
     // A pair's state line: {text, tone}.
     function folderLine(f: var): var {
@@ -216,10 +301,13 @@ Singleton {
                 tone: "warn"
             };
         case "error":
-            return {
-                text: errorText(f.error ?? ""),
-                tone: "error"
-            };
+            {
+                const n = (f.conflicts ?? []).length;
+                return {
+                    text: reason(f) + (n > 0 ? " · " + plural(n, "conflict", "conflicts") : ""),
+                    tone: "error"
+                };
+            }
         case "pending":
             return {
                 text: f.remote_changed && !f.pending ? "Changed on the server, not synced yet" : "Changed here, not synced yet" + (f.pending ? " (" + plural(f.pending, "file", "files") + ")" : ""),

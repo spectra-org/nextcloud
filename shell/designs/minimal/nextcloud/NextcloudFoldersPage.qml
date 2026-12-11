@@ -13,14 +13,25 @@ import "."
 // goes to the account (the sign-in opens the browser only from there, on a
 // press); then one row per folder pair, or the add form; at the foot where
 // the config pairs come from.
+// A failed folder's Show log puts its last run's log in the list's place
+// (Esc or Close goes back).
 //   adding: the add form is shown (a probe sets it)
+//   logOf:  the folder id whose log is shown ("" none; a probe sets it)
 FocusScope {
     id: root
 
     readonly property var folders: Nextcloud.folders
     property bool adding: false
+    property string logOf: ""
+    readonly property var logFolder: folders.find(f => f.id === logOf) ?? null
+    readonly property bool busy: adding || logOf !== ""
 
     objectName: "nextcloudFolders"
+
+    function closeLog(): void {
+        logOf = "";
+        list.forceActiveFocus();
+    }
 
     function closeAdd(): void {
         adding = false;
@@ -67,7 +78,7 @@ FocusScope {
 
                 Button {
                     id: addButton
-                    visible: !root.adding
+                    visible: !root.busy
                     kind: "tonal"
                     size: "sm"
                     icon: "add"
@@ -75,7 +86,7 @@ FocusScope {
                     onClicked: root.adding = true
                 }
                 Button {
-                    visible: root.folders.length > 0 && !root.adding
+                    visible: root.folders.length > 0 && !root.busy
                     kind: "tonal"
                     size: "sm"
                     icon: Nextcloud.anyActive ? "pause" : "play_arrow"
@@ -83,7 +94,7 @@ FocusScope {
                     onClicked: Nextcloud.anyActive ? Nextcloud.pause("") : Nextcloud.resume("")
                 }
                 Button {
-                    visible: root.folders.length > 0 && !root.adding
+                    visible: root.folders.length > 0 && !root.busy
                     enabled: Nextcloud.signedIn && Nextcloud.anyActive
                     size: "sm"
                     icon: "sync"
@@ -108,7 +119,7 @@ FocusScope {
 
         StyledListView {
             id: list
-            visible: !root.adding
+            visible: !root.busy
             anchors.top: banner.visible ? banner.bottom : head.bottom
             anchors.topMargin: Look.space.md
             anchors.bottom: foot.top
@@ -123,11 +134,13 @@ FocusScope {
                 required property var modelData
                 width: list.width
                 folder: modelData
+                onShowLog: root.logOf = modelData.id ?? ""
+                onSignIn: NextcloudApp.page = "accounts"
             }
         }
 
         Label {
-            visible: root.folders.length === 0 && !root.adding
+            visible: root.folders.length === 0 && !root.busy
             anchors.top: list.top
             x: Look.space.lg
             width: parent.width - 2 * Look.space.lg
@@ -153,10 +166,25 @@ FocusScope {
             }
         }
 
+        Loader {
+            active: root.logFolder !== null
+            visible: active
+            anchors.top: list.top
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Look.space.lg
+            x: Look.space.lg
+            width: parent.width - 2 * Look.space.lg
+            focus: active
+            sourceComponent: NextcloudLogView {
+                folder: root.logFolder
+                onClosed: root.closeLog()
+            }
+        }
+
         // Config pairs can't be removed here (by design): say where they live.
         Label {
             id: foot
-            visible: !root.adding
+            visible: !root.busy
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Look.space.md
             x: Look.space.lg

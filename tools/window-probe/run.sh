@@ -4,7 +4,9 @@
 # conflict, paused, error, pending, one added here), not signed in, then
 # the account's steps: 1 the server, 2 waiting (the page opened once, on
 # the press), 3 done, then "Add folder…" (the server's folders filtered and
-# opened, one already syncing refused, add_folder sent). Prints PROBE
+# opened, one already syncing refused, add_folder sent), then failed
+# folders (each says why; its actions pressed: sync_now, skip_file,
+# unskip_file, pause; Show log opens the last run's log). Prints PROBE
 # lines; with an output dir also the pictures. Isolated: a private Xvfb
 # (-nolisten unix), temporary XDG dirs and socket, no D-Bus, a fake
 # xdg-open that only records.
