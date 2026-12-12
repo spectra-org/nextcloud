@@ -6,7 +6,7 @@ For contributors and for setups beyond the README: where the code is, the CLI, a
 - `crates/nextcloud-service` (`spectra-nextcloud`):
   - `src/engine/`: the actor (`mod.rs`), one run (`run.rs`), the nextcloudcmd port (`cmd.rs`), the log's best-effort reading (`log.rs`), the watcher (`watch.rs`, inotify via rustix), conflicts by name (`scan.rs`), per-path states (`files.rs`), a pair (`pair.rs`).
   - `src/nc/`: OCS (user, capabilities, shares, revoking the app password), WebDAV (file ids, share types, versions), activity; `src/http.rs` the HTTP port (ureq).
-  - `src/push.rs`: notify_push's WebSocket. `src/account/`: the shared account, Login Flow v2, sign out everywhere. `src/store.rs`: folders added here and pauses. `src/trash.rs`: the home trash for a conflict's "keep".
+  - `src/push.rs`: notify_push's WebSocket. `src/account/`: the shared account, Login Flow v2, sign out everywhere. `src/store.rs`: folders added here, pauses, files and folders skipped here. `src/trash.rs`: the home trash for a conflict's "keep" and a skipped folder (hard links, `engine/skip.rs`); `src/service/skip.rs`: skip_folder, unskip_folder, skip_preview.
   - `src/service/`: the socket service (state, `paths`, the menu's calls, the notification); `src/cli/`: the CLI and `app`.
   - Tests: `src/tests/fake.rs` (a fake Nextcloud on 127.0.0.1), a fake nextcloudcmd script in `src/engine/tests.rs`, the service end to end in `src/tests/service.rs`.
 - `shell/`: the window (`nextcloud-app.qml`, `designs/minimal/nextcloud/`, `modules/nextcloud/`); `tools/window-probe/`: it off-screen.
@@ -14,11 +14,11 @@ For contributors and for setups beyond the README: where the code is, the CLI, a
 
 ## CLI
 
-`spectra-nextcloud help`: `serve`, `status [--json]`, `folders`, `watch`, `sync [folder]`, `pause [folder]`, `resume [folder]`, `add <remote> [local]`, `remove <folder>`, `login [server] [--this-app-only]`, `logout`, `app`, `quit`. A folder is its local path or name; none or `-`: all.
+`spectra-nextcloud help`: `serve`, `status [--json]`, `folders`, `watch`, `sync [folder]`, `pause [folder]`, `resume [folder]`, `add <remote> [local]`, `remove <folder>`, `log <folder>`, `skip|unskip <folder> <path>` (a folder: one skipped already, a folder here or one the server lists; else a file the server can't deliver), `login [server] [--this-app-only]`, `logout`, `app`, `quit`. A folder is its local path or name; none or `-`: all.
 
 ## Files
 
-- `<state>/spectra/nextcloud/state.json`: folders added here, pauses set here.
+- `<state>/spectra/nextcloud/state.json`: folders added here, pauses set here, files skipped here (`skipped`), subfolders skipped here (`skipped_folders`) and those whose copy still goes to the trash before the next run (`to_trash`, cleared by a good run).
 - `<state>/spectra/nextcloud/runs/<pair>/`: nextcloudcmd's confdir per pair (and `unsynced.lst`); `exclude.lst` (`[sync] exclude`, given as `--exclude-anchored`: a plain `--exclude` list is keyed to its own folder, outside the pair, and never applies); `logs/<pair>.log`: the last run's log tail.
 - `<state>/spectra/accounts.json`: the shared account (the kit's shared file); `<state>/spectra/nextcloud/accounts.json`: a sign-in kept to this app.
 - `$XDG_CACHE_HOME/spectra/nextcloud/versions/`: copies of versions opened.
@@ -42,6 +42,7 @@ What vm-sync showed:
 - A conflict: `c1 (conflicted copy 2026-12-10 113843).txt` (no user in the name: the server does not ask for conflict uploads; the time is the local file's mtime), the server's version in place, exit code 0, the copy not uploaded (`… local copy renamed and not uploaded`). Keep mine uploads mine, keep theirs leaves the server's, keep both uploads `c3 (alice, 2026-12-10).txt`; no conflict copy reaches the server.
 - A name the server refuses (`bad\name.txt`): status `FileNameInvalidOnServer`, the run exits 0, the file is in the folder's `errors`.
 - Selective sync: `--unsyncedfolders` with `Raw/` keeps `/Photos/Raw` (and below) away. nextcloudcmd keeps the journal's old list when it gets none or an empty one, so the list always holds an entry no server folder can match.
+- A folder skipped from the app (`spectra-nextcloud skip ~/Photos Raw` while a file new here waits): `skip_preview` counts 3 files, 1 only here; the next run leaves the synced files in the home trash (`Trash/files/Raw/…`, `info/Raw.trashinfo`), deleted here by nextcloudcmd itself, the new file stays in the folder and is not uploaded, the server keeps everything; a later server file stays out; `unskip` downloads it all again and uploads the new file, nothing is deleted on the server.
 - The journal: `.sync_` + the first 12 hex digits of MD5(`user@server:/remote`) + `.db`, the GUI client's rule (its `FolderDefinition::defaultJournalPath`); a folder another engine synced is taken over ("Sync with existing sync journal"), nothing downloaded again.
 - Offline: nginx stopped gives `error` `offline`; PHP stopped behind nginx (502) too.
 - A revoked app password (`occ user:auth-tokens:delete`): state `signin`, exactly one notification, no window, no browser, no more runs.
