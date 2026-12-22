@@ -16,3 +16,5 @@
 /shell/designs/minimal/motion
 /shell/modules/accounts
 /shell/modules/windows
+# the editor's qmlls: written by the dev shell
+/.qmlls.ini

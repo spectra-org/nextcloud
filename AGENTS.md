@@ -17,6 +17,7 @@ The brief for this repo; the project-wide rules follow at the end. Tier: experim
 - Our own runs write into the folders: changes seen during a run count only when the file is newer than the run's start (the run keeps the server's times).
 - notify_push sends `notify_file` for our own uploads too: during a run and 5 s after it, it only moves one more run to the end of that time (never dropped: it may be a real change).
 - `serve` waits on SIGTERM/SIGINT (not `Send`): tests run it on a thread of its own.
+- The editor's qmlls runs outside the dev shell and takes its import paths (Qt, Quickshell) from `.qmlls.ini` (git-ignored), which the dev shell writes on entry: enter it (or `direnv reload`) after a `flake.lock` change, then restart qmlls.
 
 ## Live test
 1. `nix develop -c cargo test --workspace` (the engine against a fake nextcloudcmd, the calls and notify_push against a fake Nextcloud, the service end to end).
