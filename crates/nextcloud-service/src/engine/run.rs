@@ -202,6 +202,7 @@ impl Actor {
                         result: Err(e),
                         failed: Vec::new(),
                         trashed: Vec::new(),
+                        held: false,
                     });
                     return;
                 }
@@ -210,7 +211,8 @@ impl Actor {
             let c = counts.clone();
             let ptx = tx.clone();
             let pid = id.clone();
-            let held = std::sync::atomic::AtomicBool::new(false);
+            let held = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let seen = held.clone();
             let line = Box::new(move |l: &str| {
                 if fail::journal_held(l) && !held.swap(true, std::sync::atomic::Ordering::Relaxed) {
                     let _ = ptx.send(Msg::Held {
@@ -229,6 +231,7 @@ impl Actor {
                 }
             });
             let result = engine.run(job, line).await;
+            let held = seen.load(std::sync::atomic::Ordering::Relaxed);
             let failed = std::mem::take(&mut counts.lock().unwrap().0.failed);
             if !staged.is_empty() {
                 let _ = spectra_rt::spawn_blocking(move || skip::unstage(&root, &staged)).await;
@@ -239,6 +242,7 @@ impl Actor {
                 result,
                 failed,
                 trashed: to_trash,
+                held,
             });
         }));
     }
@@ -250,6 +254,7 @@ impl Actor {
         result: std::io::Result<Outcome>,
         failed: Vec<String>,
         trashed: Vec<String>,
+        held: bool,
     ) {
         let now = Instant::now();
         let sync = self.setup.sync.clone();
@@ -327,6 +332,11 @@ impl Actor {
                 }
                 (Err(e), None) if skip::trash_failed(e).is_some() => {
                     Failure::new("trash", skip::trash_failed(e).unwrap_or_default())
+                }
+                // nextcloudcmd logs on while it waits: the held line may
+                // have left the tail by now.
+                (Ok(_), None) if held => {
+                    Failure::new("other_client", fail::reason_of("other_client", &local))
                 }
                 (Ok(o), None) => {
                     fail::classify(&o.tail, &local, &remote, fail::desktop_client_running())

@@ -476,6 +476,37 @@ async fn a_held_journal_warns_while_syncing() {
     assert_eq!((f.warning, f.error), (None, None));
 }
 
+// nextcloudcmd logs on while it waits on the journal: the held line is
+// long gone from the run's tail when it fails, the reason stays.
+#[spectra_rt::test]
+async fn a_held_journal_out_of_the_tail_still_fails_as_other_client() {
+    let r = rig(false);
+    r.folder_where(|f| f.last_sync.is_some()).await;
+    std::fs::write(
+        r.bin("hold"),
+        "12-11 07:21:40:300 [ warning nextcloud.sync.database.sql ]:\tSqlite exec statement error: 5 \"database is locked\" in \"DELETE FROM selectivesync WHERE type == ?1\"\n",
+    )
+    .unwrap();
+    let noise: String = (0..1000)
+        .map(|i| {
+            format!(
+                "12-11 07:23:{:02}:000 [ info nextcloud.sync.networkjob ]:\tnoise {i}\n",
+                i % 60
+            )
+        })
+        .collect();
+    std::fs::write(r.bin("log"), noise).unwrap();
+    std::fs::write(r.bin("fail"), "").unwrap();
+    r.h.send(Msg::SyncNow(None));
+    let f = r.folder_where(|f| f.state == PairState::Error).await;
+    assert_eq!(f.error.as_deref(), Some("other_client"), "{f:?}");
+    assert!(
+        f.reason
+            .unwrap()
+            .contains("Quit the Nextcloud desktop client")
+    );
+}
+
 // A folder skipped here: its files are linked into the trash before the
 // run, the run deletes the ones the server has (nextcloudcmd's own
 // selective sync), the trash keeps those and the files new here stay.

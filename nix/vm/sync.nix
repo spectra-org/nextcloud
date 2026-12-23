@@ -366,41 +366,40 @@ in
                     assert len(notifications()) == notes_before + 1, notifications()
 
                 with subtest("the journal held by another program (as the desktop client would)"):
-                    # nextcloudcmd 35 waits on the lock (about 100 s), logs
-                    # "database is locked", and goes on once it is free: a run that
-                    # still fails is other_client (the log's words), one that
-                    # finishes is fine.
+                    # nextcloudcmd 35 waits on the lock (about 100 s), logs "database is
+                    # locked" (the warning) and goes on once it is free. It logs on while
+                    # it waits, so the line may leave the run's log tail: the engine keeps
+                    # that it saw it. The holder lets go once the warning shows.
                     db = user("ls ~/Documents/.sync_*.db").strip()
                     until("idle before holding the journal", idle)
                     before = folder("Documents")["last_sync"]
-                    # Hold the lock for real before the run: BEGIN EXCLUSIVE fails while
-                    # anything else still has the journal open, and the holder is gone then.
-                    probe = shlex.quote(f"printf 'BEGIN IMMEDIATE;\\nROLLBACK;\\n' | {SQLITE} {db}")
-                    for _ in range(20):
-                        user("systemctl --user reset-failed holder", check=False)
-                        user("systemd-run --user --unit=holder sh -c " + shlex.quote(f"(echo 'BEGIN EXCLUSIVE;'; sleep 300) | {SQLITE} -bail {db}"))
-                        time.sleep(1)
-                        if user("systemctl --user is-active holder", check=False)[0] == 0 and user("sh -c " + probe, check=False)[0] != 0:
-                            break
+                    held = f"{HOME}/holder.out"
+                    user(f"rm -f {held}; systemctl --user reset-failed holder", check=False)
+                    # .timeout: a run that has the journal open now finishes first;
+                    # 'held' is printed only once the lock is taken (-bail on failure).
+                    user("systemd-run --user --unit=holder sh -c " + shlex.quote(
+                        f"(printf '.timeout 120000\\nBEGIN EXCLUSIVE;\\nSELECT \\x27held\\x27;\\n'; exec sleep infinity) | {SQLITE} -bail {db} > {held} 2>&1"))
+                    try:
+                        machine.wait_until_succeeds(f"grep -qx held {held}", timeout=150)
+                        user(f"{NC} sync ~/Documents")
+                        s = until("the held-journal warning (if the run never shows it: nextcloudcmd's words changed, update engine/log/fail.rs)",
+                                  lambda s: (folder("Documents", s).get("warning") or {}).get("kind") == "other_client" or folder("Documents", s).get("last_sync", 0) > before, timeout=300)
+                        f = folder("Documents", s)
+                        print("while waiting:", f["state"], f.get("warning"))
+                        assert f["state"] == "syncing", f"the run ended without waiting on the held journal: {f}"
+                        assert "Quit the Nextcloud desktop client" in f["warning"]["reason"], f
+                    finally:
                         user("systemctl --user stop holder", check=False)
-                        time.sleep(2)
-                    else:
-                        raise AssertionError("could not hold the journal")
-                    user(f"{NC} sync ~/Documents")
-                    s = until("a warning while it waits", lambda s: (folder("Documents", s).get("warning") or {}).get("kind") == "other_client" or folder("Documents", s).get("last_sync", 0) > before, timeout=240)
-                    w = folder("Documents", s).get("warning")
-                    print("while waiting:", folder("Documents", s)["state"], w)
-                    assert w and "Quit the Nextcloud desktop client" in w["reason"], folder("Documents", s)
-                    s = until("the run ended", lambda s: folder("Documents", s)["state"] == "error" or folder("Documents", s).get("last_sync", 0) > before, timeout=240)
-                    assert not folder("Documents", s).get("warning"), folder("Documents", s)
+                    s = until("the run ended", lambda s: folder("Documents", s)["state"] != "syncing", timeout=240)
                     f = folder("Documents", s)
-                    locked = [l for l in run_log("home_alice_Documents").splitlines() if re.search(r"(?i)lock|busy|journal|database|sql", l)]
+                    log = run_log("home_alice_Documents").splitlines()
                     print(json.dumps(f, indent=1))
-                    print("journal lines:\n" + "\n".join(locked[-30:]))
-                    user("systemctl --user stop holder", check=False)
-                    assert any("database is locked" in l for l in locked), "nextcloudcmd's words for a held journal changed: update engine/log/fail.rs"
+                    print(f"run log: {len(log)} lines; journal lines:\n" + "\n".join([l for l in log if re.search(r"(?i)lock|busy|journal|database|sql", l)][-30:]))
+                    assert not f.get("warning"), f
                     if f["state"] == "error":
                         assert f["error"] == "other_client", f
+                    else:
+                        assert f["state"] == "idle" and f["last_sync"] > before, f
                     user(f"{NC} sync ~/Documents")
                     until("back", idle)
 

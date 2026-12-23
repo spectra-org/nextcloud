@@ -89,6 +89,8 @@ pub enum Msg {
         failed: Vec<String>,
         /// Skipped folders this run linked into the trash first.
         trashed: Vec<String>,
+        /// Its log said the sync journal is held.
+        held: bool,
     },
     Checked {
         id: String,
@@ -274,7 +276,8 @@ impl Actor {
                 result,
                 failed,
                 trashed,
-            } => self.finished(&id, generation, result, failed, trashed),
+                held,
+            } => self.finished(&id, generation, result, failed, trashed, held),
             Msg::Checked { id, result } => self.checked(&id, result),
             Msg::Scanned { id, conflicts } => {
                 if let Some(p) = self.pairs.get_mut(&id) {
