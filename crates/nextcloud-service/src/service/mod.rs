@@ -280,6 +280,7 @@ async fn compose(hub: Arc<Hub>) {
             account: a.info,
             signin: a.signin,
             folders: folders.borrow_and_update().clone(),
+            decorations: hub.config().window.decorations.as_str().into(),
             ..Default::default()
         };
         s.state = s.overall();

@@ -44,6 +44,45 @@ fn default_name() -> String {
     KIND.into()
 }
 
+/// The window's title bar and buttons.
+#[derive(
+    Deserialize, Serialize, schemars::JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Decorations {
+    /// The window's own minimize, maximize and close in its header on a
+    /// floating desktop (KDE, GNOME) and nothing on a tiling one
+    /// (Hyprland, sway, niri, river).
+    #[default]
+    Auto,
+    /// Always the window's own buttons (no desktop title bar).
+    App,
+    /// The desktop's title bar.
+    System,
+    /// Neither (the header still moves the window, the edges resize).
+    None,
+}
+
+impl Decorations {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::App => "app",
+            Self::System => "system",
+            Self::None => "none",
+        }
+    }
+}
+
+/// `[window]`: the Nextcloud window.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq, schemars::JsonSchema, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Window {
+    /// The window's title bar and buttons (`auto`: its own buttons on a
+    /// floating desktop, none on a tiling one).
+    pub decorations: Decorations,
+}
+
 /// `[[sync.folders]]`: one folder pair.
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, schemars::JsonSchema, Default)]
 #[serde(default, deny_unknown_fields)]
@@ -105,6 +144,7 @@ pub struct Config {
     pub enable_set: bool,
     pub account: Option<Account>,
     pub sync: Sync,
+    pub window: Window,
 }
 
 impl Config {
@@ -210,6 +250,17 @@ paused = true
         assert_eq!(c.sync.folders[1].skip, vec!["/Photos/Raw".to_string()]);
         assert!(c.sync.folders[2].paused);
         assert!(c.account.is_none() && c.declared().is_empty());
+    }
+
+    #[test]
+    fn the_window_decorations_default_to_auto() {
+        assert_eq!(
+            file::parse_nextcloud_toml("").unwrap().window.decorations,
+            Decorations::Auto
+        );
+        let c = file::parse_nextcloud_toml("[window]\ndecorations = \"system\"\n").unwrap();
+        assert_eq!(c.window.decorations, Decorations::System);
+        assert!(file::parse_nextcloud_toml("[window]\ndecorations = \"both\"\n").is_err());
     }
 
     #[test]

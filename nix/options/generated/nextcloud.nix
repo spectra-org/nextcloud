@@ -10,11 +10,15 @@ let
     server = o.req { type = t.str; description = "The server's address, `https://cloud.example.org`."; };
     user = o.req { type = t.str; description = "The login name."; };
   }; };
+  d.Decorations = t.enum [ "auto" "app" "system" "none" ];
   d.Folder = t.submodule { options = {
     local = o.opt { type = t.str; description = "The local folder (`~/Documents`)."; rust = ""; };
     paused = o.opt { type = t.bool; description = "Not synced until resumed (`spectra-nextcloud resume`)."; rust = false; };
     remote = o.opt { type = t.str; description = "The folder on the server (`/Documents`)."; rust = ""; };
     skip = o.opt { type = (t.listOf t.str); description = "Server folders not synced (selective sync), as server paths\n(`/Photos/Raw`) or relative to `remote` (`Raw`)."; rust = [ ]; };
+  }; };
+  d.Window = t.submodule { options = {
+    decorations = o.opt { type = d.Decorations; description = "The window's title bar and buttons (`auto`: its own buttons on a\nfloating desktop, none on a tiling one)."; rust = "auto"; };
   }; };
   d.Sync = t.submodule { options = {
     debounce_secs = o.opt { type = (t.ints.between 0 600); description = "Local changes settle this long before a run."; rust = 3; };
@@ -29,4 +33,5 @@ in
   account = o.opt { type = d.Account; description = "`[account]`: the shared Nextcloud account, declared by the config (106's\nmanaged accounts: locked in the app). Without it the account is signed in\nfrom the app's window (Login Flow v2)."; };
   enable = o.opt { type = t.bool; description = "Use the Nextcloud app (on where it is installed unless set)."; rust = true; };
   sync = o.opt { type = d.Sync; description = "`[sync]`: folder sync with nextcloudcmd."; rust = { debounce_secs = 3; enable = true; exclude = [ ]; folders = [ ]; hidden = false; poll_secs = 300; }; };
+  window = o.opt { type = d.Window; description = "`[window]`: the Nextcloud window."; rust = { decorations = "auto"; }; };
 }

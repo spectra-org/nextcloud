@@ -188,6 +188,8 @@ pub struct NextcloudState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signin: Option<SignInView>,
     pub folders: Vec<FolderState>,
+    /// `[window] decorations` of the config: auto | app | system | none.
+    pub decorations: String,
 }
 
 impl NextcloudState {
