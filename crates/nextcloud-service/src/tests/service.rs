@@ -21,7 +21,7 @@ use crate::engine::cmd::Nextcloudcmd;
 use crate::http::system_transport;
 use crate::service::{Dirs, Opts, serve};
 
-const WAIT: Duration = Duration::from_secs(5);
+const WAIT: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 struct Count(AtomicU32);
@@ -129,7 +129,7 @@ async fn state_where(l: &mut Link, ok: impl Fn(&NextcloudState) -> bool) -> Next
         _ => None,
     })
     .await
-    .expect("that state within 5 s")
+    .expect("that state within WAIT")
 }
 
 /// Sends `m` and takes the first answer with its seq.

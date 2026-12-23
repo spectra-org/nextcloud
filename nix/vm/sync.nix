@@ -371,9 +371,21 @@ in
                     # still fails is other_client (the log's words), one that
                     # finishes is fine.
                     db = user("ls ~/Documents/.sync_*.db").strip()
+                    until("idle before holding the journal", idle)
                     before = folder("Documents")["last_sync"]
-                    user("systemd-run --user --unit=holder sh -c " + shlex.quote(f"(echo 'BEGIN EXCLUSIVE;'; sleep 120) | {SQLITE} {db}"))
-                    time.sleep(2)
+                    # Hold the lock for real before the run: BEGIN EXCLUSIVE fails while
+                    # anything else still has the journal open, and the holder is gone then.
+                    probe = shlex.quote(f"printf 'BEGIN IMMEDIATE;\\nROLLBACK;\\n' | {SQLITE} {db}")
+                    for _ in range(20):
+                        user("systemctl --user reset-failed holder", check=False)
+                        user("systemd-run --user --unit=holder sh -c " + shlex.quote(f"(echo 'BEGIN EXCLUSIVE;'; sleep 300) | {SQLITE} -bail {db}"))
+                        time.sleep(1)
+                        if user("systemctl --user is-active holder", check=False)[0] == 0 and user("sh -c " + probe, check=False)[0] != 0:
+                            break
+                        user("systemctl --user stop holder", check=False)
+                        time.sleep(2)
+                    else:
+                        raise AssertionError("could not hold the journal")
                     user(f"{NC} sync ~/Documents")
                     s = until("a warning while it waits", lambda s: (folder("Documents", s).get("warning") or {}).get("kind") == "other_client" or folder("Documents", s).get("last_sync", 0) > before, timeout=240)
                     w = folder("Documents", s).get("warning")
