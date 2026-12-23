@@ -211,6 +211,10 @@ ShellRoot {
     property int phase: 0
 
     FloatingWindow {
+        id: host
+        // The window without a desktop title bar and with its own buttons.
+        property bool ownControls: false
+        property bool frameless: false
         implicitWidth: 900
         implicitHeight: 560
         visible: true
@@ -490,7 +494,20 @@ ShellRoot {
             case 46:
                 log("applied sent=" + JSON.stringify(Nextcloud.sent.filter(m => m.type.indexOf("skip") >= 0)) + " open=" + (root.find(content, "nextcloudChoose") !== null));
                 break;
+            case 47:
+                Nextcloud.fake = root.signedIn(null);
+                NextcloudApp.page = "folders";
+                host.ownControls = true;
+                host.frameless = true;
+                break;
             case 48:
+                shot("folders-controls");
+                break;
+            case 49:
+                host.ownControls = false;
+                host.frameless = false;
+                break;
+            case 50:
                 Qt.quit();
                 break;
             }

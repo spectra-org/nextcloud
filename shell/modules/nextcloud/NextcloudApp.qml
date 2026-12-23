@@ -20,6 +20,8 @@ AppWindowState {
     name: "nextcloud"
     shortcut: "nextcloud"
     description: "Toggle the Nextcloud window"
+    // The service's state carries `decorations` (the config's).
+    conf: Nextcloud.info ?? ({})
 
     property string page: ["folders", "accounts"].includes(Quickshell.env("SPECTRA_NEXTCLOUD_PAGE")) ? Quickshell.env("SPECTRA_NEXTCLOUD_PAGE") : ""
     readonly property string shown: page !== "" ? page : (Nextcloud.connected && !Nextcloud.signedIn ? "accounts" : "folders")

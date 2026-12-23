@@ -15,6 +15,7 @@ AppWindow {
 
     title: "Spectra Nextcloud"
     mode: NextcloudApp.windowMode
+    decorations: NextcloudApp.decorations
     memory: Paths.stateDir + "/nextcloud/window.json"
     escCloses: false
     preferred: Qt.size(Math.round(Math.min(NextcloudLook.floatSize.w, (screen?.width ?? NextcloudLook.floatSize.w) * NextcloudLook.floatShare)), Math.round(Math.min(NextcloudLook.floatSize.h, (screen?.height ?? NextcloudLook.floatSize.h) * NextcloudLook.floatShare)))

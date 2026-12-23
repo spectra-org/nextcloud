@@ -21,6 +21,13 @@ FocusScope {
         color: Look.surfaceColor("normal")
     }
 
+    // The header row moves the window when the desktop draws no title bar
+    // (under the switch, so its presses still reach it).
+    WindowDragArea {
+        width: root.width
+        height: pages.y + pages.height + Look.space.md
+    }
+
     Segmented {
         id: pages
         x: Look.space.md
@@ -38,6 +45,12 @@ FocusScope {
         ]
         current: root.page === "accounts" ? 1 : 0
         onPicked: i => NextcloudApp.page = i === 1 ? "accounts" : "folders"
+    }
+
+    // The window's own minimize, maximize and close.
+    WindowControls {
+        x: root.width - Look.space.md - width
+        y: pages.y + (pages.height - height) / 2
     }
 
     Loader {
